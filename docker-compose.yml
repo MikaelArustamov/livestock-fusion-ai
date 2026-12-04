@@ -1,0 +1,17 @@
+version: "3.9"
+
+services:
+  startstada:
+    build: .
+    container_name: startstada
+    ports:
+      - "8000:8000"
+    volumes:
+      - startstada-data:/data
+    environment:
+      - STARTSTADA_DB=/data/startstada.db
+      - STARTSTADA_UPLOADS=/data/uploads
+    restart: unless-stopped
+
+volumes:
+  startstada-data:
