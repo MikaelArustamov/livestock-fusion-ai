@@ -1,29 +1,35 @@
-import { useEffect, useState } from 'react'
-import { ArrowRight, Cctv, Cpu, Dog, FlaskConical, Film, ShieldCheck } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowRight } from 'lucide-react'
 import { api, type Dashboard } from '../api'
-import { fmtDateTime } from '../utils'
-import type { PageId } from '../components/Sidebar'
+import { fmtClock } from '../utils'
+import type { PageId } from '../components/Shell'
+import { TopBar, StatusDot, SevTag } from '../components/Shell'
 import { mlApi, type Alert } from '../mlApi'
-import { PipelineStatusBar, useMl } from '../mlProvider'
+import { useMl } from '../mlProvider'
 
-const EVENT_BADGES: Record<string, { text: string; cls: string }> = {
-  passage_confirmed: { text: 'Проход подтверждён', cls: 'bg-green-100 text-green-800' },
-  passage_unconfirmed: { text: 'Проход без метки', cls: 'bg-amber-100 text-amber-800' },
-  video_analyzed: { text: 'Видео разобрано', cls: 'bg-blue-100 text-blue-800' },
-  sensor_alert: { text: 'Датчик', cls: 'bg-orange-100 text-orange-800' },
-  stream_status: { text: 'Поток', cls: 'bg-gray-200 text-gray-700' },
+type Filter = 'all' | 'critical' | 'unack'
+
+const SEV_DOT: Record<string, 'ok' | 'warn' | 'crit'> = {
+  critical: 'crit',
+  high: 'crit',
+  medium: 'warn',
+  low: 'ok',
 }
 
-const SEV_BADGE: Record<string, string> = {
-  low: 'bg-gray-200 text-gray-700',
-  medium: 'bg-yellow-100 text-yellow-800',
-  high: 'bg-orange-100 text-orange-800',
-  critical: 'bg-red-100 text-red-700',
+function metricText(a: Alert): string {
+  if (a.anomaly_type === 'device_offline_stale') return 'нет пакетов'
+  if (a.anomaly_type === 'sensor_fusion_zone_stall') return 'CV + датчик'
+  const m = a.raw_metrics ?? {}
+  if (m.hr_mean != null) return `${m.hr_mean} bpm ↑`
+  if (m.temp_latest != null) return `${m.temp_latest} °C ↑`
+  if (m.rumination_mean != null) return `${m.rumination_mean} мин/ч ↓`
+  return ''
 }
 
 export function OverviewPage({ onNavigate, onOpenCow }: { onNavigate: (p: PageId) => void; onOpenCow: (id: number) => void }) {
   const [data, setData] = useState<Dashboard | null>(null)
   const [alerts, setAlerts] = useState<Alert[]>([])
+  const [filter, setFilter] = useState<Filter>('all')
   const { alertsVersion, bumpAlerts } = useMl()
 
   useEffect(() => {
@@ -33,141 +39,126 @@ export function OverviewPage({ onNavigate, onOpenCow }: { onNavigate: (p: PageId
   }, [])
 
   useEffect(() => {
-    mlApi.alerts({ unacknowledged_only: true }).then(setAlerts).catch(() => {})
+    mlApi.alerts().then(setAlerts).catch(() => {})
   }, [alertsVersion])
+
+  const filtered = useMemo(() => {
+    if (filter === 'critical') return alerts.filter((a) => a.severity === 'critical' || a.severity === 'high')
+    if (filter === 'unack') return alerts.filter((a) => !a.is_acknowledged)
+    return alerts
+  }, [alerts, filter])
+
+  const needAttention = alerts.filter((a) => !a.is_acknowledged && (a.severity === 'high' || a.severity === 'critical'))
+  const criticalCount = alerts.filter((a) => !a.is_acknowledged && a.severity === 'critical').length
+  const healthy = data && data.cows_total > 0
+    ? Math.max(0, Math.round(((data.cows_total - needAttention.length) / data.cows_total) * 1000) / 10)
+    : null
 
   const ack = async (a: Alert) => {
     if (a.id) await mlApi.ack(a.id).catch(() => {})
     bumpAlerts()
   }
 
-  if (!data) return <div className="text-muted">Загрузка…</div>
-
-  const kpis = [
-    { label: 'Животных в стаде', value: data.cows_total, icon: Dog },
-    { label: 'Датчики онлайн', value: `${data.devices_online} / ${data.devices_total}`, icon: Cpu },
-    { label: 'Роликов разобрано', value: data.videos_analyzed, icon: Film },
-    { label: 'Камера коровника', value: ' Zone A/B активны', icon: Cctv, text: true },
-  ]
-
   return (
-    <div>
-      <div className="flex items-start justify-between flex-wrap gap-3">
-        <h1 className="text-[28px] font-bold tracking-tight">Обзор</h1>
-        <button
-          onClick={() => onNavigate('video')}
-          className="bg-forest-btn hover:bg-forest text-white font-semibold px-4 py-2.5 rounded-xl text-[13px] flex items-center gap-2"
-        >
-          Анализ видео <ArrowRight size={15} />
-        </button>
+    <div className="flex flex-col h-full">
+      <TopBar title="Обзор">
+        <span className="mono text-[12px] text-meta">SSE-поток активен</span>
+        <span className="w-1.5 h-1.5 rounded-full bg-ok" />
+      </TopBar>
+
+      {/* KPI-полоса: h-16, border-b, divide-x */}
+      <div className="h-16 shrink-0 border-b border-line grid grid-cols-4 divide-x divide-line">
+        <div className="px-4 py-2.5">
+          <div className="label">Всего в стаде</div>
+          <div className="text-[20px] font-semibold tabular leading-6">{data?.cows_total ?? '—'}</div>
+        </div>
+        <div className="px-4 py-2.5">
+          <div className="label">В норме</div>
+          <div className="text-[20px] font-semibold tabular leading-6">
+            {healthy != null ? `${healthy}%` : '—'}
+          </div>
+        </div>
+        <div className="px-4 py-2.5">
+          <div className="label">Требуют осмотра</div>
+          <div className="text-[20px] font-semibold tabular leading-6 flex items-center gap-2">
+            {needAttention.length > 0 && <StatusDot level={criticalCount > 0 ? 'crit' : 'warn'} />}
+            {needAttention.length}
+            <span className="text-[12px] font-normal text-meta">
+              {criticalCount > 0 ? `${criticalCount} критических` : 'критических нет'}
+            </span>
+          </div>
+        </div>
+        <div className="px-4 py-2.5">
+          <div className="label">Датчики (BLE + CV)</div>
+          <div className="text-[20px] font-semibold tabular leading-6">
+            {data ? `${data.devices_online} / ${data.devices_total}` : '—'}
+            <span className="text-[12px] font-normal text-meta ml-2">онлайн</span>
+          </div>
+        </div>
       </div>
 
-      <div className="mt-4">
-        <PipelineStatusBar />
+      {/* Очередь алертов: заголовок h-11 bg-surface */}
+      <div className="h-11 shrink-0 border-b border-line bg-surface flex items-center px-4 gap-4">
+        <span className="label">Очередь алертов</span>
+        <div className="flex items-center gap-1">
+          {([['all', 'Все'], ['critical', 'Критические'], ['unack', 'Необработанные']] as [Filter, string][]).map(
+            ([id, label]) => (
+              <button
+                key={id}
+                onClick={() => setFilter(id)}
+                className={
+                  'h-6 px-2 rounded text-[12px] font-medium ' +
+                  (filter === id ? 'bg-active text-ink' : 'text-sub hover:text-ink')
+                }
+              >
+                {label}
+              </button>
+            ),
+          )}
+        </div>
+        <span className="ml-auto mono text-[11px] text-meta tabular">{filtered.length} записей</span>
       </div>
 
-      {/* Активные алерты ИИ-ветеринара */}
-      <div className="bg-white border border-line rounded-2xl p-5 mt-4">
-        <h2 className="text-[18px] font-bold flex items-center gap-2">
-          <ShieldCheck size={18} className="text-forest" /> Активные алерты ИИ-ветеринара
-        </h2>
-        {alerts.length === 0 ? (
-          <p className="text-muted text-[13px] mt-2">Аномалий нет — стадо под наблюдением.</p>
-        ) : (
-          <ul className="mt-3 flex flex-col gap-2">
-            {alerts.slice(0, 5).map((a) => (
-              <li key={a.id} className="flex items-start gap-3 px-3 py-2.5 rounded-xl hover:bg-cream flex-wrap">
-                <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full uppercase mt-0.5 ${SEV_BADGE[a.severity]}`}>
-                  {a.severity}
-                </span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[13.5px] font-semibold">
-                    {a.cow_id && (
-                      <button className="text-forest underline decoration-line hover:decoration-forest" onClick={() => onOpenCow(a.cow_id!)}>
-                        #{a.cow_id}{' '}
-                      </button>
-                    )}
-                    {a.title}
-                  </div>
-                  <div className="text-muted text-[12.5px] line-clamp-2">{a.summary}</div>
-                  <div className="text-[11px] text-muted mt-0.5">
-                    {a.llm_mode === 'groq_rag' ? 'Groq RAG' : 'Qdrant Offline'} · протокол: {a.protocol_source}
-                  </div>
-                </div>
-                <button
-                  onClick={() => ack(a)}
-                  className="text-[12px] font-semibold text-forest border border-line rounded-lg px-3 py-1.5 hover:border-forest shrink-0"
-                >
-                  Взято в работу
-                </button>
-              </li>
-            ))}
-          </ul>
+      {/* Строки алертов: h-12, border-b */}
+      <div className="flex-1 overflow-y-auto">
+        {filtered.length === 0 && (
+          <div className="px-4 py-6 text-[13px] text-meta">Аномалий не зафиксировано. Стадо в пределах нормы.</div>
         )}
-      </div>
-
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mt-5">
-        {kpis.map(({ label, value, icon: Icon }) => (
-          <div key={label} className="bg-white border border-line rounded-2xl p-4">
-            <Icon size={18} className="text-muted" />
-            <div className="text-[24px] font-bold mt-2 leading-none">{value}</div>
-            <div className="text-muted text-[13px] mt-1.5">{label}</div>
+        {filtered.map((a) => (
+          <div
+            key={a.id}
+            onClick={() => a.cow_id && onOpenCow(a.cow_id)}
+            className="h-12 border-b border-line px-4 flex items-center gap-3 hover:bg-surface cursor-pointer"
+          >
+            <StatusDot level={SEV_DOT[a.severity] ?? 'ok'} />
+            <span className="mono text-[13px] font-medium w-14 shrink-0">{a.cow_id ? `#${a.cow_id}` : '—'}</span>
+            <SevTag severity={a.severity} />
+            <span className="mono text-[12.5px] text-sub w-24 shrink-0 truncate">{metricText(a)}</span>
+            <span className="text-[13px] text-ink flex-1 min-w-0 truncate">{a.title}</span>
+            <span className="mono text-[12px] text-meta shrink-0">{fmtClock(a.created_at)}</span>
+            {!a.is_acknowledged && a.id != null && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  ack(a)
+                }}
+                className="h-7 px-2 text-[12px] font-medium rounded-md border border-line hover:bg-surface shrink-0"
+              >
+                В работу
+              </button>
+            )}
+            <ArrowRight size={13} strokeWidth={1.6} className="text-meta shrink-0" />
           </div>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_340px] gap-4 mt-4 items-start">
-        <div className="bg-white border border-line rounded-2xl p-5">
-          <h2 className="text-[18px] font-bold">Лента событий фермы</h2>
-          <p className="text-muted text-[13px] mt-0.5">Включая проходы без подтверждённой визуальной метки</p>
-          <ul className="mt-4 flex flex-col gap-2">
-            {data.events.map((e) => {
-              const badge = EVENT_BADGES[e.event_type] ?? { text: e.event_type, cls: 'bg-gray-100 text-gray-600' }
-              return (
-                <li key={e.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-cream">
-                  <span className={`text-[11.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${badge.cls}`}>
-                    {badge.text}
-                  </span>
-                  <span className="text-[13.5px] flex-1 min-w-0 truncate">
-                    {e.cow ? <b>{e.cow.tag_number} · </b> : ''}
-                    {e.description}
-                    {e.is_test && (
-                      <span className="ml-2 text-[10.5px] font-bold bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded">
-                        ТЕСТ
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-muted text-[12px] tabular-nums shrink-0">{fmtDateTime(e.timestamp)}</span>
-                </li>
-              )
-            })}
-            {data.events.length === 0 && <li className="text-muted text-[13px]">Событий пока нет</li>}
-          </ul>
-        </div>
-
-        <div className="bg-white border border-line rounded-2xl p-5">
-          <h2 className="text-[18px] font-bold">Датчики</h2>
-          <ul className="mt-3 flex flex-col gap-2">
-            {data.devices.map((d) => (
-              <li key={d.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-cream">
-                <span className={'w-2 h-2 rounded-full shrink-0 ' + (d.status === 'online' ? 'bg-accent' : 'bg-red-400')} />
-                <div className="flex-1 min-w-0">
-                  <div className="text-[13.5px] font-semibold">{d.device_code}</div>
-                  <div className="text-muted text-[12px] truncate">
-                    {d.current_cow ? `${d.current_cow.tag_number} · ${d.current_cow.name}` : 'не привязан'}
-                  </div>
-                </div>
-                <span className="text-[12px] text-muted">{d.status === 'online' ? 'онлайн' : 'связи нет'}</span>
-              </li>
-            ))}
-          </ul>
-          <button
-            onClick={() => onNavigate('devices')}
-            className="mt-4 text-[13px] font-semibold text-forest flex items-center gap-1.5 hover:gap-2.5"
-          >
-            Все устройства <ArrowRight size={14} />
-          </button>
-        </div>
+      <div className="h-9 shrink-0 border-t border-line px-4 flex items-center">
+        <button
+          onClick={() => onNavigate('video')}
+          className="h-7 px-2 text-[12px] font-medium rounded-md text-sub hover:bg-surface hover:text-ink inline-flex items-center gap-1"
+        >
+          Видеоаналитика <ArrowRight size={12} strokeWidth={1.6} />
+        </button>
       </div>
     </div>
   )

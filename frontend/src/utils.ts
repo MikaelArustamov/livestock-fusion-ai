@@ -3,30 +3,60 @@ export function fmtTime(sec: number): string {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 }
 
+export function fmtClock(iso: string): string {
+  const d = new Date(iso + (iso.endsWith('Z') ? '' : 'Z'))
+  return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+}
+
+export function fmtClockSec(iso: string): string {
+  const d = new Date(iso + (iso.endsWith('Z') ? '' : 'Z'))
+  return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
+
 export function fmtDateTime(iso: string): string {
   const d = new Date(iso + (iso.endsWith('Z') ? '' : 'Z'))
   return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
-export const QUALITY_LABELS: Record<string, string> = {
-  ok: 'Норма',
-  zero: 'Ноль (0)',
-  missing: 'Пропуск',
-  stale: 'Устаревшие данные',
-  offline: 'Потеря связи',
+/** Промышленные наименования оборудования (без потребительских брендов). */
+export function deviceLabel(code: string, model = ''): string {
+  if (code.startsWith('COOSPO')) return 'BLE-HR-01'
+  if (model.toLowerCase().includes('virtual')) return 'Мультисенсор (вирт.)'
+  return code
 }
 
-export const QUALITY_STYLES: Record<string, string> = {
-  ok: 'bg-green-100 text-green-800',
-  zero: 'bg-orange-100 text-orange-800',
-  missing: 'bg-gray-200 text-gray-600',
-  stale: 'bg-amber-100 text-amber-800',
-  offline: 'bg-red-100 text-red-700',
+export const QUALITY_LABELS: Record<string, string> = {
+  ok: 'Норма',
+  zero: 'Ноль',
+  missing: 'Пропуск',
+  stale: 'Устарело',
+  offline: 'Нет связи',
 }
 
 export const METRIC_LABELS: Record<string, string> = {
-  temperature: 'Температура, °C',
-  activity: 'Активность, ед',
-  rumination: 'Жвачка, мин/ч',
-  camera: 'Событие камеры',
+  temperature: 'Температура',
+  activity: 'Активность',
+  rumination: 'Жвачка',
+  heart_rate: 'Пульс',
+  camera: 'Камера',
+}
+
+/** Эвристический индекс здоровья (0–100) по активным аномалиям. */
+export function healthScore(alerts: { severity: string }[]): number {
+  let score = 100
+  for (const a of alerts) {
+    if (a.severity === 'critical') score -= 30
+    else if (a.severity === 'high') score -= 18
+    else if (a.severity === 'medium') score -= 8
+    else score -= 3
+  }
+  return Math.max(0, Math.min(100, score))
+}
+
+export const QUALITY_STYLES: Record<string, string> = {
+  ok: 'bg-[#F0FDF4] text-ok border-[#BBF7D0]',
+  zero: 'bg-[#FFFBEB] text-warn border-[#FDE68A]',
+  missing: 'bg-surface text-meta border-line',
+  stale: 'bg-[#FFFBEB] text-warn border-[#FDE68A]',
+  offline: 'bg-[#FEF2F2] text-crit border-[#FECACA]',
 }

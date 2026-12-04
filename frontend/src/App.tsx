@@ -1,33 +1,42 @@
 import { useEffect, useState } from 'react'
-import { Sidebar, type PageId } from './components/Sidebar'
+import { Sidebar, type PageId } from './components/Shell'
 import { OverviewPage } from './pages/Overview'
 import { VideoAnalysisPage } from './pages/VideoAnalysis'
-import { AnimalsPage } from './pages/Animals'
+import { HerdPage } from './pages/Herd'
+import { CowDetailPage } from './pages/CowDetail'
 import { CameraPage } from './pages/Camera'
 import { DevicesPage } from './pages/Devices'
 import { MlProvider } from './mlProvider'
 
 export default function App() {
-  const [page, setPage] = useState<PageId>(() => (location.hash.slice(1) || 'overview') as PageId)
+  const [page, setPage] = useState<PageId | 'cow'>(() => (location.hash.slice(1) || 'overview') as PageId | 'cow')
   const [focusCowId, setFocusCowId] = useState<number | null>(null)
 
   useEffect(() => {
-    location.hash = page
+    location.hash = page === 'cow' ? 'animals' : page
   }, [page])
 
   const openCow = (cowId: number) => {
     setFocusCowId(cowId)
-    setPage('animals')
+    setPage('cow')
+  }
+
+  const navigate = (p: PageId) => {
+    setFocusCowId(null)
+    setPage(p)
   }
 
   return (
     <MlProvider onOpenCow={openCow}>
-      <div className="flex min-h-screen bg-cream">
-        <Sidebar page={page} onNavigate={(p) => { setFocusCowId(null); setPage(p) }} />
-        <main className="flex-1 min-w-0 px-6 py-7 max-w-[1180px]">
-          {page === 'overview' && <OverviewPage onNavigate={setPage} onOpenCow={openCow} />}
+      <div className="flex h-screen overflow-hidden bg-white">
+        <Sidebar page={page === 'cow' ? 'animals' : page} onNavigate={navigate} />
+        <main className="flex-1 min-w-0 flex flex-col">
+          {page === 'overview' && <OverviewPage onNavigate={navigate} onOpenCow={openCow} />}
+          {page === 'animals' && <HerdPage onOpenCow={openCow} />}
+          {page === 'cow' && focusCowId != null && (
+            <CowDetailPage key={focusCowId} cowId={focusCowId} onBack={() => navigate('animals')} />
+          )}
           {page === 'video' && <VideoAnalysisPage />}
-          {page === 'animals' && <AnimalsPage key={focusCowId ?? 'auto'} initialCowId={focusCowId} />}
           {page === 'camera' && <CameraPage />}
           {page === 'devices' && <DevicesPage />}
         </main>

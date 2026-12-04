@@ -62,17 +62,17 @@ export function VideoPlayer({ videoUrl, events, showBoxes, seekTo }: Props) {
             const y = (b.box[1] / 100) * H
             const w = ((b.box[2] - b.box[0]) / 100) * W
             const h = ((b.box[3] - b.box[1]) / 100) * H
-            ctx!.strokeStyle = '#A3E635'
+            ctx!.strokeStyle = '#16A34A'
             ctx!.lineWidth = 2.5
             ctx!.strokeRect(x, y, w, h)
-            ctx!.fillStyle = 'rgba(163,230,53,0.08)'
+            ctx!.fillStyle = 'rgba(22,163,74,0.08)'
             ctx!.fillRect(x, y, w, h)
             ctx!.font = '600 12px Inter, sans-serif'
             const tw = ctx!.measureText(b.label).width
             const ly = y > 24 ? y - 22 : y + 4
-            ctx!.fillStyle = '#A3E635'
+            ctx!.fillStyle = '#16A34A'
             ctx!.fillRect(x, ly, tw + 14, 20)
-            ctx!.fillStyle = '#132A22'
+            ctx!.fillStyle = '#FFFFFF'
             ctx!.fillText(b.label, x + 7, ly + 14)
           }
         }
@@ -162,7 +162,7 @@ export function VideoPlayer({ videoUrl, events, showBoxes, seekTo }: Props) {
             if (!v) return
             v.paused ? v.play().catch(() => {}) : v.pause()
           }}
-          className="text-white hover:text-accent flex items-center gap-2 text-[13px] font-medium shrink-0"
+          className="text-white hover:text-ok flex items-center gap-2 text-[13px] font-medium shrink-0"
         >
           {playing ? <Pause size={18} /> : <Play size={18} />}
           <span className="hidden sm:inline">{playing ? 'Пауза' : 'Воспроизвести'}</span>
@@ -190,10 +190,10 @@ export function VideoPlayer({ videoUrl, events, showBoxes, seekTo }: Props) {
           onTouchEnd={() => setDragging(false)}
         >
           <div className="w-full h-1.5 rounded-full bg-white/25 overflow-hidden">
-            <div className="h-full bg-accent rounded-full" style={{ width: `${progress}%` }} />
+            <div className="h-full bg-ok rounded-full" style={{ width: `${progress}%` }} />
           </div>
           <div
-            className="absolute w-3.5 h-3.5 rounded-full bg-accent shadow -translate-x-1/2 group-hover:scale-125"
+            className="absolute w-3.5 h-3.5 rounded-full bg-ok shadow -translate-x-1/2 group-hover:scale-125"
             style={{ left: `${progress}%` }}
           />
         </div>

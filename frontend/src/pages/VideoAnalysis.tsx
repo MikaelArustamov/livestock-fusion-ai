@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Upload, RefreshCw, Eye, EyeOff, AlertTriangle, Film, Trash2 } from 'lucide-react'
+import { Upload, RefreshCw, AlertTriangle, Film, Eye, EyeOff, Trash2 } from 'lucide-react'
 import { api, type Video, type VideoDetail } from '../api'
 import { fmtTime } from '../utils'
 import { VideoPlayer } from '../components/VideoPlayer'
+import { BtnOutline, BtnPrimary, TopBar } from '../components/Shell'
+
+const STAGES = ['Загрузка', 'Анализ', 'Готово']
 
 export function VideoAnalysisPage() {
   const [videos, setVideos] = useState<Video[]>([])
@@ -22,28 +25,32 @@ export function VideoAnalysisPage() {
 
   const loadCurrent = useCallback(async (id: number) => {
     try {
-      const detail = await api.video(id)
-      setCurrent(detail)
-      return detail
+      return await api.video(id)
     } catch {
       return null
     }
   }, [])
 
-  // Первичная загрузка: выбрать последний ролик (после F5 результат остаётся на экране)
+  const select = useCallback(async (id: number) => {
+    setActiveEvent(null)
+    setCurrent(await loadCurrent(id))
+  }, [loadCurrent])
+
   useEffect(() => {
     ;(async () => {
       const list = await loadList()
-      if (list.length > 0) await loadCurrent(list[0].id)
+      if (list.length > 0) setCurrent(await loadCurrent(list[0].id))
     })()
   }, [loadList, loadCurrent])
 
-  // Опрос статусов analyzing/uploading
   useEffect(() => {
     if (!current || (current.status !== 'analyzing' && current.status !== 'uploading')) return
     const t = setInterval(async () => {
       const d = await loadCurrent(current.id)
-      if (d && (d.status === 'done' || d.status === 'error')) loadList()
+      if (d) {
+        setCurrent(d)
+        if (d.status === 'done' || d.status === 'error') loadList()
+      }
     }, 1500)
     return () => clearInterval(t)
   }, [current, loadCurrent, loadList])
@@ -54,10 +61,9 @@ export function VideoAnalysisPage() {
     try {
       const v = await api.uploadVideo(file)
       await loadList()
-      await loadCurrent(v.id)
-      // Автозапуск анализа сразу после загрузки
+      setCurrent(await loadCurrent(v.id))
       await api.analyzeVideo(v.id)
-      await loadCurrent(v.id)
+      setCurrent(await loadCurrent(v.id))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка загрузки')
     } finally {
@@ -71,7 +77,7 @@ export function VideoAnalysisPage() {
     setError(null)
     try {
       await api.analyzeVideo(current.id)
-      await loadCurrent(current.id)
+      setCurrent(await loadCurrent(current.id))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка запуска анализа')
     } finally {
@@ -79,201 +85,192 @@ export function VideoAnalysisPage() {
     }
   }
 
+  const onDelete = async () => {
+    if (!current) return
+    await api.deleteVideo(current.id).catch(() => {})
+    setCurrent(null)
+    const list = await loadList()
+    if (list.length > 0) setCurrent(await loadCurrent(list[0].id))
+  }
+
   const stage = current?.status === 'done' ? 2 : current?.status === 'analyzing' ? 1 : current?.status === 'uploading' ? 0 : -1
   const statusPill =
     current?.status === 'done'
-      ? { text: 'Готово', cls: 'bg-accent-soft/50 text-forest' }
+      ? { text: 'Готово', cls: 'text-ok border-[#BBF7D0] bg-[#F0FDF4]' }
       : current?.status === 'analyzing'
-        ? { text: 'Анализ…', cls: 'bg-amber-100 text-amber-800' }
+        ? { text: 'Анализ…', cls: 'text-warn border-[#FDE68A] bg-[#FFFBEB]' }
         : current?.status === 'uploading'
-          ? { text: 'Загрузка…', cls: 'bg-blue-100 text-blue-800' }
+          ? { text: 'Загрузка…', cls: 'text-sub border-line bg-surface' }
           : current?.status === 'error'
-            ? { text: 'Ошибка', cls: 'bg-red-100 text-red-700' }
+            ? { text: 'Ошибка', cls: 'text-crit border-[#FECACA] bg-[#FEF2F2]' }
             : null
 
   return (
-    <div>
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-[28px] font-bold tracking-tight">Анализ видео</h1>
-          {current && (
-            <p className="text-muted mt-1">
-              {current.original_name} <span className="mx-1">·</span> {fmtTime(current.duration_sec)}
-            </p>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <select
-            className="bg-white border border-line rounded-xl px-3 py-2.5 text-[13px] max-w-52 truncate"
-            value={current?.id ?? ''}
-            onChange={async (e) => {
-              const id = Number(e.target.value)
-              if (id) {
-                setActiveEvent(null)
-                await loadCurrent(id)
-              }
-            }}
-          >
-            {videos.length === 0 && <option value="">Нет загруженных роликов</option>}
-            {videos.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.original_name}
-              </option>
-            ))}
-          </select>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="video/mp4,.mp4"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0]
-              if (f) onUpload(f)
-              e.target.value = ''
-            }}
-          />
+    <div className="flex flex-col h-full">
+      <TopBar title="Видеоаналитика">
+        <select
+          className="h-8 px-2 rounded-md bg-surface border border-line text-[13px] outline-none focus:border-meta max-w-48 truncate"
+          value={current?.id ?? ''}
+          onChange={(e) => {
+            const id = Number(e.target.value)
+            if (id) select(id)
+          }}
+        >
+          {videos.length === 0 && <option value="">Нет загруженных роликов</option>}
+          {videos.map((v) => (
+            <option key={v.id} value={v.id}>{v.original_name}</option>
+          ))}
+        </select>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="video/mp4,.mp4"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) onUpload(f)
+            e.target.value = ''
+          }}
+        />
+        <BtnPrimary onClick={() => fileRef.current?.click()} disabled={busy}>
+          <span className="inline-flex items-center gap-1.5"><Upload size={14} strokeWidth={1.6} /> Загрузить видео</span>
+        </BtnPrimary>
+        <BtnOutline onClick={onAnalyze} disabled={busy || !current || current.status === 'analyzing'}>
+          <span className="inline-flex items-center gap-1.5">
+            <RefreshCw size={14} strokeWidth={1.6} className={current?.status === 'analyzing' ? 'animate-spin' : ''} />
+            Анализировать
+          </span>
+        </BtnOutline>
+        {current && (
           <button
-            onClick={() => fileRef.current?.click()}
-            disabled={busy}
-            className="bg-forest-btn hover:bg-forest text-white font-semibold px-4 py-2.5 rounded-xl text-[13px] flex items-center gap-2 disabled:opacity-60"
+            title="Удалить ролик и результат"
+            onClick={onDelete}
+            className="h-8 w-8 rounded-md border border-line text-meta hover:text-crit hover:border-crit inline-flex items-center justify-center"
           >
-            <Upload size={16} /> Загрузить видео
+            <Trash2 size={14} strokeWidth={1.6} />
           </button>
-          <button
-            onClick={onAnalyze}
-            disabled={busy || !current || current.status === 'analyzing'}
-            className="bg-white border border-line hover:border-forest text-forest font-semibold px-4 py-2.5 rounded-xl text-[13px] flex items-center gap-2 disabled:opacity-50"
-          >
-            <RefreshCw size={16} className={current?.status === 'analyzing' ? 'animate-spin' : ''} /> Анализировать
-          </button>
-          {current && (
-            <button
-              title="Удалить ролик и результат"
-              onClick={async () => {
-                if (busy) return
-                await api.deleteVideo(current.id).catch(() => {})
-                setCurrent(null)
-                const list = await loadList()
-                if (list.length > 0) await loadCurrent(list[0].id)
-              }}
-              className="bg-white border border-line hover:border-red-400 hover:text-red-600 text-muted px-3 py-2.5 rounded-xl"
-            >
-              <Trash2 size={16} />
-            </button>
-          )}
-        </div>
-      </div>
+        )}
+      </TopBar>
 
       {/* Трекер этапов */}
-      <div className="flex items-center gap-2 mt-5 text-[13px]">
-        {['Загрузка', 'Анализ', 'Готово'].map((label, i) => (
-          <div key={label} className="flex items-center gap-2">
-            <span
-              className={
-                'w-6 h-6 rounded-full flex items-center justify-center text-[12px] font-bold ' +
-                (stage >= i ? 'bg-accent text-forest' : 'bg-white border border-line text-muted')
-              }
-            >
-              {i + 1}
-            </span>
-            <span className={stage >= i ? 'text-ink font-semibold' : 'text-muted'}>{label}</span>
-            {i < 2 && <span className="w-8 h-px bg-line mx-1" />}
-          </div>
-        ))}
+      <div className="h-9 shrink-0 border-b border-line bg-surface flex items-center px-4 gap-4">
+        <span className="label">Конвейер обработки</span>
+        <div className="flex items-center gap-2">
+          {STAGES.map((label, i) => (
+            <div key={label} className="flex items-center gap-2">
+              <span
+                className={
+                  'w-4.5 h-4.5 w-[18px] h-[18px] rounded-full flex items-center justify-center text-[10px] font-semibold mono ' +
+                  (stage >= i ? 'bg-forest text-white' : 'border border-line text-meta')
+                }
+              >
+                {i + 1}
+              </span>
+              <span className={'text-[12.5px] ' + (stage >= i ? 'text-ink font-medium' : 'text-meta')}>{label}</span>
+              {i < 2 && <span className="w-6 h-px bg-line mx-1" />}
+            </div>
+          ))}
+        </div>
+        {statusPill && (
+          <span data-testid="status-pill" className={`ml-auto text-[11px] font-medium px-2 py-[2px] rounded border ${statusPill.cls}`}>
+            {statusPill.text}
+          </span>
+        )}
       </div>
 
       {error && (
-        <div className="mt-4 bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 flex items-center gap-2">
-          <AlertTriangle size={16} /> {error}
+        <div className="px-4 py-2 border-b border-line bg-[#FEF2F2] text-crit text-[13px] flex items-center gap-2">
+          <AlertTriangle size={14} strokeWidth={1.6} /> {error}
         </div>
       )}
 
       {!current ? (
-        <div className="mt-6 bg-white border border-line rounded-2xl p-10 text-center text-muted">
+        <div className="flex-1 flex items-center justify-center text-[13px] text-meta">
           Загрузите MP4-ролик с коровами, чтобы запустить анализ
         </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-4 mt-5 items-start">
-          <div>
-            <VideoPlayer
-              videoUrl={`/api/uploads/${current.filename}`}
-              events={current.events}
-              showBoxes={showBoxes}
-              seekTo={seekTo}
-            />
+        <div className="flex-1 min-h-0 flex">
+          {/* Плеер */}
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="p-4 pb-2 flex items-center justify-between">
+              <div>
+                <span className="text-[13px] font-medium">{current.original_name}</span>
+                <span className="mono text-[12px] text-meta ml-2 tabular">
+                  {fmtTime(current.duration_sec)} · {current.width}×{current.height}
+                </span>
+              </div>
+              <span className="mono text-[11px] text-meta">Детекция: YOLOv8n + трекинг</span>
+            </div>
+            <div className="px-4">
+              <VideoPlayer
+                videoUrl={`/api/uploads/${current.filename}`}
+                events={current.events}
+                showBoxes={showBoxes}
+                seekTo={seekTo}
+              />
+            </div>
 
             {current.status === 'done' && !current.found_any && (
-              <div className="mt-4 bg-white border border-line rounded-2xl p-8 text-center">
-                <Film size={28} className="mx-auto text-muted mb-2" />
-                <p className="font-semibold text-ink">За весь ролик коровы не обнаружены</p>
-                <p className="text-muted text-[13px] mt-1">Кадры без коров остаются без рамок — это нормальный результат.</p>
+              <div className="mx-4 mt-3 border border-line rounded-md px-4 py-3 flex items-center gap-2">
+                <Film size={15} strokeWidth={1.6} className="text-meta" />
+                <span className="text-[13px]">За весь ролик коровы не обнаружены. Кадры без коров остаются без рамок.</span>
               </div>
             )}
 
             {current.status === 'error' && (
-              <div className="mt-4 bg-red-50 border border-red-200 rounded-2xl p-6 text-center">
-                <AlertTriangle size={28} className="mx-auto text-red-500 mb-2" />
-                <p className="font-semibold text-red-700">Не удалось проанализировать ролик</p>
-                <p className="text-red-600/80 text-[13px] mt-1">{current.error_message}</p>
-                <button
-                  onClick={onAnalyze}
-                  className="mt-4 bg-forest-btn text-white font-semibold px-4 py-2.5 rounded-xl text-[13px] inline-flex items-center gap-2"
-                >
-                  <RefreshCw size={15} /> Повторить
-                </button>
+              <div className="mx-4 mt-3 border border-[#FECACA] bg-[#FEF2F2] rounded-md px-4 py-3">
+                <div className="flex items-center gap-2 text-crit text-[13px] font-medium">
+                  <AlertTriangle size={14} strokeWidth={1.6} /> Не удалось проанализировать ролик
+                </div>
+                <p className="text-[12.5px] text-crit/80 mt-1">{current.error_message}</p>
+                <BtnOutline onClick={onAnalyze} className="mt-2">
+                  <span className="inline-flex items-center gap-1.5"><RefreshCw size={13} strokeWidth={1.6} /> Повторить</span>
+                </BtnOutline>
               </div>
             )}
 
-            <div className="mt-4 bg-accent-soft/30 border border-accent-soft text-forest rounded-xl px-4 py-3 text-[13.5px] font-medium">
-              Нажмите на событие, чтобы перейти к этому месту в видео
+            <div className="mt-auto px-4 py-3 border-t border-line text-[12.5px] text-sub">
+              Нажмите на событие в списке справа, чтобы перейти к этому месту видео. Пробел — пауза, стрелки — ±5 с.
             </div>
           </div>
 
-          {/* Правая карточка */}
-          <div className="bg-white border border-line rounded-2xl p-5 flex flex-col min-h-80">
-            {statusPill && (
-              <span data-testid="status-pill" className={`self-start text-[12.5px] font-semibold px-3 py-1 rounded-full ${statusPill.cls}`}>
-                {statusPill.text}
-              </span>
-            )}
-            <h2 className="text-[18px] font-bold mt-3">События</h2>
-            <div className="mt-2 flex-1">
+          {/* События */}
+          <div className="w-[320px] shrink-0 border-l border-line flex flex-col min-h-0">
+            <div className="h-8 shrink-0 bg-surface border-b border-line flex items-center px-4">
+              <span className="label">События ({current.events.length})</span>
+            </div>
+            <div className="flex-1 overflow-y-auto">
               {current.events.length === 0 ? (
-                <p className="text-muted text-[13px] py-4">
+                <p className="px-4 py-4 text-[13px] text-meta">
                   {current.status === 'done' ? 'Коровы не обнаружены' : 'События появятся после анализа'}
                 </p>
               ) : (
-                <ul className="flex flex-col">
-                  {current.events.map((ev) => (
-                    <li key={ev.id}>
-                      <button
-                        onClick={() => {
-                          setActiveEvent(ev.id)
-                          setSeekTo({ time: ev.first_seen_sec, nonce: Date.now() })
-                        }}
-                        className={
-                          'w-full text-left px-3 py-2.5 rounded-xl text-[14px] flex gap-2 items-baseline ' +
-                          (activeEvent === ev.id ? 'bg-accent-soft/40' : 'hover:bg-cream')
-                        }
-                      >
-                        <span className="tabular-nums font-semibold text-[13px]">{fmtTime(ev.first_seen_sec)}</span>
-                        <span>{ev.local_label}</span>
-                        {ev.zone_crossing !== 'none' && (
-                          <span className="ml-auto text-[11px] text-muted">
-                            {ev.zone_crossing === 'in' ? 'вход' : 'выход'}
-                          </span>
-                        )}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                current.events.map((ev) => (
+                  <button
+                    key={ev.id}
+                    onClick={() => {
+                      setActiveEvent(ev.id)
+                      setSeekTo({ time: ev.first_seen_sec, nonce: Date.now() })
+                    }}
+                    className={
+                      'w-full h-11 border-b border-line px-4 flex items-center gap-2 text-left hover:bg-surface ' +
+                      (activeEvent === ev.id ? 'bg-surface' : '')
+                    }
+                  >
+                    <span className="mono text-[12px] font-medium tabular">{fmtTime(ev.first_seen_sec)}</span>
+                    <span className="text-[13px]">{ev.local_label}</span>
+                    {ev.zone_crossing !== 'none' && (
+                      <span className="ml-auto text-[11px] text-meta">{ev.zone_crossing === 'in' ? 'вход' : 'выход'}</span>
+                    )}
+                  </button>
+                ))
               )}
             </div>
             <button
               onClick={() => setShowBoxes(!showBoxes)}
-              className="mt-4 pt-4 border-t border-line text-[13.5px] font-medium text-forest flex items-center gap-2 self-start"
+              className="h-9 shrink-0 border-t border-line px-4 text-[12.5px] font-medium text-sub hover:text-ink hover:bg-surface flex items-center gap-1.5"
             >
-              {showBoxes ? <Eye size={16} /> : <EyeOff size={16} />}
+              {showBoxes ? <Eye size={14} strokeWidth={1.6} /> : <EyeOff size={14} strokeWidth={1.6} />}
               {showBoxes ? 'Рамки включены' : 'Рамки скрыты'}
             </button>
           </div>
