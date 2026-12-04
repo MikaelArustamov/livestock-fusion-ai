@@ -5,12 +5,19 @@ services:
     build: .
     container_name: startstada
     ports:
-      - "8000:8000"
+      - "8500:8000"
     volumes:
       - startstada-data:/data
     environment:
       - STARTSTADA_DB=/data/startstada.db
       - STARTSTADA_UPLOADS=/data/uploads
+      - REDIS_URL=redis://127.0.0.1:6379/0
+      - DEMO_MODE=true
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
 
 volumes:
