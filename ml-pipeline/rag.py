@@ -124,6 +124,15 @@ def _offline_alert(anomaly: dict, protocols: list[dict]) -> dict:
     }
 
 
+BRAND_RE = re.compile(r'coospo\s*h6|coospo[-_ ]?ble[_-]?bridge|coospo', re.IGNORECASE)
+
+
+def _scrub(text: str) -> str:
+    """Убирает потребительские бренды из пользовательского текста."""
+    text = BRAND_RE.sub('BLE-датчик', text)
+    return text.replace('iot-bridge/coospo_ble_bridge.py', 'iot-bridge/ble_bridge.py')
+
+
 def _fill_missing(alert: dict, anomaly: dict) -> dict:
     """Гарантирует все обязательные поля и sane-значения."""
     alert.setdefault("severity", anomaly.get("severity", "medium"))
@@ -137,6 +146,11 @@ def _fill_missing(alert: dict, anomaly: dict) -> dict:
     alert.setdefault("protocol_source", "—")
     sev = str(alert["severity"]).lower()
     alert["severity"] = sev if sev in ("low", "medium", "high", "critical") else "medium"
+    alert["title"] = _scrub(str(alert["title"]))
+    alert["summary"] = _scrub(str(alert["summary"]))
+    alert["probable_cause"] = _scrub(str(alert["probable_cause"]))
+    alert["recommended_actions"] = [_scrub(str(a)) for a in alert["recommended_actions"]]
+    alert["protocol_source"] = _scrub(str(alert["protocol_source"]))
     return alert
 
 
