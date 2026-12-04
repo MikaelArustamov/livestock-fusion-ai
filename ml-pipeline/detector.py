@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import logging
-import math
 import statistics
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
