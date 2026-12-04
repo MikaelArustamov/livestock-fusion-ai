@@ -15,11 +15,11 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
-      - name: Git sha256 object-format (репозиторий на SHA-256)
-        run: git config --global extensions.objectformat sha256
-      - uses: actions/checkout@v4
-        with:
-          ref: refs/heads/main
+      - name: Checkout (clone, SHA-256 repo)
+        run: |
+          git config --global extensions.objectformat sha256
+          git clone --depth 1 --branch main "${{ github.server_url }}/${{ github.repository }}.git" .
+          git log --oneline -1
 
       - uses: astral-sh/setup-uv@v5
         with:
@@ -50,11 +50,11 @@ jobs:
       contents: read
       packages: write
     steps:
-      - name: Git sha256 object-format (репозиторий на SHA-256)
-        run: git config --global extensions.objectformat sha256
-      - uses: actions/checkout@v4
-        with:
-          ref: refs/heads/main
+      - name: Checkout (clone, SHA-256 repo)
+        run: |
+          git config --global extensions.objectformat sha256
+          git clone --depth 1 --branch main "${{ github.server_url }}/${{ github.repository }}.git" .
+          git log --oneline -1
 
       - uses: docker/setup-buildx-action@v3
 
