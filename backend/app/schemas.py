@@ -118,7 +118,7 @@ class AssignResultOut(BaseModel):
 
 class TelemetryIn(BaseModel):
     device_code: str
-    metric_type: str = Field(..., pattern="^(temperature|activity|rumination)$")
+    metric_type: str = Field(..., pattern="^(temperature|activity|rumination|heart_rate)$")
     value: float | None = None
     unit: str = ""
     source: str = "external"

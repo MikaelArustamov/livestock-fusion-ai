@@ -1,8 +1,10 @@
 """Автозаполнение пустой БД демо-данными по ТЗ:
-5 коров (#1042, #1087, #1103, #1156, #1204), 4 виртуальных датчика,
+5 коров (#1042, #1087, #1103, #1156, #1204), 5 устройств (4 виртуальных датчика
++ BLE-пульсометр COOSPO-H6-01 на #1042),
 48 часов реалистичных показаний со всеми состояниями качества:
 ok, zero, missing, stale, offline.
 """
+import math
 import random
 from datetime import datetime, timedelta, timezone
 
@@ -24,6 +26,7 @@ DEVICES = [
     ("SIM-0002", "AgriSense T1 (virtual)"),
     ("SIM-0003", "AgriSense T1 (virtual)"),
     ("SIM-0004", "AgriSense T1 (virtual)"),
+    ("COOSPO-H6-01", "Coospo H6 (BLE пульсометр)"),
 ]
 
 INTERVAL_SEC = 1800  # 30 минут
@@ -40,7 +43,8 @@ def seed_if_empty(db: Session) -> bool:
 
     cows = [Cow(tag_number=tag, name=name, group_name=group) for tag, name, group in COWS]
     db.add_all(cows)
-    devices = [Device(device_code=code, model_name=model, status="online", is_simulated=True)
+    devices = [Device(device_code=code, model_name=model, status="online",
+                      is_simulated=not code.startswith("COOSPO"))
                for code, model in DEVICES]
     db.add_all(devices)
     db.flush()
@@ -70,12 +74,31 @@ def seed_if_empty(db: Session) -> bool:
         ).first()
         return row.cow_id if row else None
 
+    # Coospo H6: BLE-пульсометр, привязан к #1042 на всё окно
+    hr_device = devices[4]
+    db.add(DeviceAssignment(device_id=hr_device.id, cow_id=cows[0].id, assigned_at=start))
+    db.flush()
+
     readings = []
     n_points = HOURS * 3600 // INTERVAL_SEC  # 96 точек
+
+    # Базовая история пульса 62–76 bpm (суточный ритм + шум)
+    hr_base = 66.0
+    for i in range(n_points):
+        ts = start + timedelta(seconds=i * INTERVAL_SEC)
+        wave = 4.5 * math.sin((i % 16) / 16 * 6.283)
+        value = round(min(76, max(62, hr_base + wave + random.uniform(-2.5, 2.5))), 0)
+        readings.append(TelemetryReading(
+            device_id=hr_device.id, cow_id=cows[0].id, metric_type="heart_rate",
+            value=value, unit="bpm", source="ble_coospo_h6", timestamp=ts,
+            interval_sec=INTERVAL_SEC, quality_status="ok",
+            is_test=False, idempotency_key=f"seed-hr-{i}",
+        ))
+
     for i in range(n_points):
         ts = start + timedelta(seconds=i * INTERVAL_SEC)
         stale = ts < start + timedelta(minutes=90)  # первые точки имитируют устаревшие данные
-        for d_idx, device in enumerate(devices):
+        for d_idx, device in enumerate(devices[:4]):  # Coospo — только пульс, обработан выше
             cow_id = active_cow(device.id, ts)
             for metric in ("temperature", "activity", "rumination"):
                 key = f"seed-{d_idx}-{metric}-{i}"

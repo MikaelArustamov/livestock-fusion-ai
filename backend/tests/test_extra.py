@@ -133,7 +133,7 @@ def test_dashboard_counts_real_values(client):
     cows = client.get("/api/cows").json()
     devices = client.get("/api/devices").json()
     assert dash["cows_total"] == len(cows) == 5
-    assert dash["devices_total"] == len(devices) == 4
+    assert dash["devices_total"] == len(devices) == 5
     assert dash["videos_analyzed"] >= 1  # после тестов выше есть done-ролики
     assert dash["devices_online"] == sum(1 for d in devices if d["status"] == "online")
     assert len(dash["events"]) > 0

@@ -62,12 +62,12 @@ def test_seed_created_demo_data(client):
     assert {"#1042", "#1087", "#1103", "#1156", "#1204"} <= tags
 
     devices = client.get("/api/devices").json()
-    assert len(devices) == 4
-    assert all(d["device_code"].startswith("SIM-") for d in devices)
+    assert len(devices) == 5
+    assert sum(1 for d in devices if d["device_code"].startswith("SIM-")) == 4 and any(d["device_code"] == "COOSPO-H6-01" for d in devices)
 
     dash = client.get("/api/dashboard").json()
     assert dash["cows_total"] == 5
-    assert dash["devices_total"] == 4
+    assert dash["devices_total"] == 5
     assert len(dash["events"]) > 0
 
 

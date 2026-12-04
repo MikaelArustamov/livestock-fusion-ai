@@ -59,6 +59,25 @@ def _run_worker(video_id: int, video_path: str, db_path: Path) -> None:
             video.error_message = None
             db.add(FarmEvent(event_type="video_analyzed",
                              description=f"Видео «{video.original_name}» проанализировано: найдено коров — {len(tracks)}"))
+            db.commit()
+
+            # Публикуем события CV в шину: сводка + проходы через зоны
+            from ..telemetry_service import publish_event_async
+
+            publish_event_async(
+                "stream:cv_events",
+                source="cv-worker",
+                payload={
+                    "video_id": video_id,
+                    "video_name": video.original_name,
+                    "tracks_count": len(tracks),
+                    "zone_crossings": [
+                        {"local_label": t.local_label, "zone_crossing": t.zone_crossing,
+                         "visual_tag_confirmed": t.visual_tag_confirmed}
+                        for t in tracks if t.zone_crossing != "none"
+                    ],
+                },
+            )
         else:
             video.status = "error"
             video.found_any = False

@@ -113,3 +113,37 @@ class FarmEvent(Base):
     cow_id: Mapped[int | None] = mapped_column(ForeignKey("cows.id"), nullable=True)
     description: Mapped[str] = mapped_column(Text, default="")
     is_test: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class EventQueue(Base):
+    """SQLite-fallback шины событий, если Redis недоступен."""
+
+    __tablename__ = "event_queue"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    stream: Mapped[str] = mapped_column(String(64), index=True)
+    event_id: Mapped[str] = mapped_column(String(64))
+    cow_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source: Mapped[str] = mapped_column(String(100), default="")
+    idempotency_hash: Mapped[str] = mapped_column(String(64), default="")
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    consumed: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cow_id: Mapped[int | None] = mapped_column(ForeignKey("cows.id"), nullable=True, index=True)
+    anomaly_type: Mapped[str] = mapped_column(String(60), index=True)
+    severity: Mapped[str] = mapped_column(String(12))  # low|medium|high|critical
+    title: Mapped[str] = mapped_column(String(200))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    probable_cause: Mapped[str] = mapped_column(Text, default="")
+    recommended_actions_json: Mapped[str] = mapped_column(Text, default="[]")
+    protocol_source: Mapped[str] = mapped_column(String(200), default="")
+    raw_metrics_json: Mapped[str] = mapped_column(Text, default="{}")
+    llm_mode: Mapped[str] = mapped_column(String(20), default="offline_qdrant")  # groq_rag|offline_qdrant
+    is_acknowledged: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)

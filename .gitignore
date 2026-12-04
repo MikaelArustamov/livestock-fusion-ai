@@ -2,3 +2,13 @@
 .venv/
 .idea/
 __pycache__/
+*.db
+*.sqlite
+uploads/
+test_uploads/
+qdrant_storage/
+ml-pipeline/models/*.joblib
+yolov8n.pt
+frontend/dist/
+screencasts/
+uv.lock
