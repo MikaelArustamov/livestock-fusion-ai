@@ -17,6 +17,7 @@ dependencies = [
     "redis>=5.0",
     "bleak>=0.22",
     "pytest>=8.0",
+    "pytest-rerunfailures>=14",
     "playwright>=1.45",
     "ruff>=0.6",
 ]

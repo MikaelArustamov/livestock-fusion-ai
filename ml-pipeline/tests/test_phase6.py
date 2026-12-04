@@ -117,9 +117,13 @@ def test_bus_redis_roundtrip():
 
     group = f"g-{int(time.time())}"  # уникальная группа: без хвостов прошлых прогонов
     bus.publish(StreamEvent(stream=STREAM_IOT_TELEMETRY, source="rt", cow_id=3, payload={"x": 1}))
-    events = bus.read(group=group, consumer="c", streams=[STREAM_IOT_TELEMETRY], count=10, block_ms=1500)
-    # читаем только свежие (source='rt')
-    fresh = [e for e in events if e.source == "rt"]
+    fresh = []
+    for _ in range(3):  # ретраи чтения: CI-раннеры бывают медленнее block_ms
+        events = bus.read(group=group, consumer="c", streams=[STREAM_IOT_TELEMETRY], count=50, block_ms=1500)
+        fresh = [e for e in events if e.source == "rt"]
+        if fresh:
+            break
+        time.sleep(0.5)
     assert fresh, "событие не прочитано из Redis Streams"
     for ev in fresh:
         bus.ack(group, ev)

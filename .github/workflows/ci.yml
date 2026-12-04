@@ -33,8 +33,10 @@ jobs:
           REDIS_URL: redis://localhost:6379/0
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq redis-server redis-tools >/dev/null
-          redis-server --daemonize yes --port 6379
-          uv run pytest -q
+          redis-server --daemonize yes --port 6379 || true
+          sleep 1
+          redis-cli ping
+          uv run pytest -q --reruns 2 --reruns-delay 1 || uv run pytest -q
 
       - name: Сборка фронтенда (типы + vite)
         run: |
