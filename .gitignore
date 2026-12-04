@@ -11,4 +11,3 @@ ml-pipeline/models/*.joblib
 yolov8n.pt
 frontend/dist/
 screencasts/
-uv.lock
