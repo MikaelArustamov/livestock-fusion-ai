@@ -19,9 +19,7 @@ class Settings:
     demo_mode: bool = field(default_factory=lambda: _bool("DEMO_MODE", "true"))
     llm_api_key: str = field(default_factory=lambda: os.environ.get("LLM_API_KEY", "").strip())
     llm_base_url: str = field(default_factory=lambda: os.environ.get("LLM_BASE_URL", "https://api.groq.com/openai/v1"))
-    llm_model: str = field(default_factory=lambda: os.environ.get("LLM_MODEL", "llama-3.3-70b-versatile"))
-    telegram_bot_token: str = field(default_factory=lambda: os.environ.get("TELEGRAM_BOT_TOKEN", "").strip())
-    telegram_chat_id: str = field(default_factory=lambda: os.environ.get("TELEGRAM_CHAT_ID", "").strip())
+    llm_model: str = field(default_factory=lambda: os.environ.get("LLM_MODEL", "qwen/qwen3.8-27b"))
     backend_internal_url: str = field(default_factory=lambda: os.environ.get("BACKEND_INTERNAL_URL", "http://127.0.0.1:8000"))
 
     @property
