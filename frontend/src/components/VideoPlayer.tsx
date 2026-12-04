@@ -151,6 +151,8 @@ export function VideoPlayer({ videoUrl, events, showBoxes, seekTo }: Props) {
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         playsInline
+        muted
+        autoPlay
       />
       <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />
 

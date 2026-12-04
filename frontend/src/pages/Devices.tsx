@@ -124,6 +124,10 @@ export function DevicesPage() {
             <span className="label">Тестирование ML-пайплайна</span>
           </div>
           <div className="px-4 py-3 flex items-center gap-2 flex-wrap">
+            <p className="w-full text-[12px] text-meta -mt-1">
+              Показания синтетические — генератор имитирует поток носимого BLE-датчика для проверки цепочки
+              (генератор → шина → ML → Qdrant RAG → SSE-алерт). Реальные измерения — через BLE-мост.
+            </p>
             {SCENARIOS.map((s) => (
               <BtnOutline key={s.id} disabled={busy} onClick={() => runScenario(s.id, s.label)}>
                 {s.label}
