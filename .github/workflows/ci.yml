@@ -93,6 +93,7 @@ jobs:
             set -e
             cd /opt/herdpulse
             git pull origin main
+            echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin || echo "WARN: ghcr login не удался, собираем локально"
             docker compose pull || true
             docker compose up -d --build
             docker system prune -f
