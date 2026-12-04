@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { api, type Dashboard } from '../api'
-import { fmtClock } from '../utils'
+import { fmtClock, stripMd } from '../utils'
 import type { PageId } from '../components/Shell'
 import { TopBar, StatusDot, SevTag } from '../components/Shell'
 import { mlApi, type Alert } from '../mlApi'
@@ -134,7 +134,7 @@ export function OverviewPage({ onNavigate, onOpenCow }: { onNavigate: (p: PageId
             <span className="mono text-[13px] font-medium w-14 shrink-0">{a.cow_id ? `#${a.cow_id}` : '—'}</span>
             <SevTag severity={a.severity} />
             <span className="mono text-[12.5px] text-sub w-24 shrink-0 truncate">{metricText(a)}</span>
-            <span className="text-[13px] text-ink flex-1 min-w-0 truncate">{a.title}</span>
+            <span className="text-[13px] text-ink flex-1 min-w-0 truncate">{stripMd(a.title)}</span>
             <span className="mono text-[12px] text-meta shrink-0">{fmtClock(a.created_at)}</span>
             {!a.is_acknowledged && a.id != null && (
               <button

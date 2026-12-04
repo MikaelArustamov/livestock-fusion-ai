@@ -5,9 +5,9 @@ import {
   ReferenceArea, ReferenceLine, ReferenceDot, ResponsiveContainer,
 } from 'recharts'
 import { api, type CowDetail } from '../api'
-import { fmtClockSec, fmtDateTime, deviceLabel, healthScore, METRIC_LABELS, QUALITY_LABELS, QUALITY_STYLES } from '../utils'
+import { fmtClockSec, fmtDateTime, parseTs, stripMd, healthScore, QUALITY_LABELS, QUALITY_STYLES } from '../utils'
 import { BtnOutline, SevTag, TopBar } from '../components/Shell'
-import { mlApi, type Alert, type AskResult } from '../mlApi'
+import { mlApi, type Alert } from '../mlApi'
 import { useMl } from '../mlProvider'
 
 type Range = 300 | 900 // 5м / 15м
@@ -18,7 +18,7 @@ export function CowDetailPage({ cowId, onBack }: { cowId: number; onBack: () => 
   const [range, setRange] = useState<Range>(300)
   const [hrSeries, setHrSeries] = useState<{ ts: number; bpm: number }[]>([])
   const [checked, setChecked] = useState<Set<number>>(new Set())
-  const [chat, setChat] = useState<AskResult[]>([])
+  const [chat, setChat] = useState<{ role: 'user' | 'assistant'; text: string; actions?: string[]; source?: string; mode?: string }[]>([])
   const [chatBusy, setChatBusy] = useState(false)
   const [question, setQuestion] = useState('')
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -42,7 +42,7 @@ export function CowDetailPage({ cowId, onBack }: { cowId: number; onBack: () => 
           d.timeline
             .filter((p) => p.metric_type === 'heart_rate' && p.value !== null)
             .slice(-60)
-            .map((p) => ({ ts: new Date(p.timestamp + 'Z').getTime(), bpm: p.value as number })),
+            .map((p) => ({ ts: parseTs(p.timestamp).getTime(), bpm: p.value as number })),
         )
       }).catch(() => {})
     }
@@ -76,11 +76,17 @@ export function CowDetailPage({ cowId, onBack }: { cowId: number; onBack: () => 
   const cameraLine = detail?.timeline.find((p) => p.camera_event)
 
   const ask = async (q: string) => {
-    if (!q.trim() || chatBusy) return
+    const text = q.trim()
+    if (!text || chatBusy) return
     setChatBusy(true)
+    setChat((prev) => [...prev, { role: 'user', text }])
     try {
-      const res = await mlApi.ask(cowId, q)
-      setChat((prev) => [res, ...prev].slice(0, 3))
+      const history = chat.slice(-4).map((m) => ({ role: m.role, content: m.text }))
+      const res = await mlApi.ask(cowId, text, history)
+      setChat((prev) => [
+        ...prev,
+        { role: 'assistant', text: stripMd(res.summary), actions: res.recommended_actions.map(stripMd), source: res.protocol_source, mode: res.llm_mode },
+      ])
     } finally {
       setChatBusy(false)
     }
@@ -258,7 +264,7 @@ export function CowDetailPage({ cowId, onBack }: { cowId: number; onBack: () => 
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 flex flex-col gap-4">
-            {activeAlert ? (
+            {activeAlert && (
               <>
                 <div>
                   <div className="flex items-center gap-2">
@@ -270,7 +276,7 @@ export function CowDetailPage({ cowId, onBack }: { cowId: number; onBack: () => 
 
                 <div>
                   <div className="label mb-1">Причина</div>
-                  <p className="text-[13px] leading-5 text-sub">{activeAlert.probable_cause || activeAlert.summary}</p>
+                  <p className="text-[13px] leading-5 text-sub">{stripMd(activeAlert.probable_cause || activeAlert.summary)}</p>
                 </div>
 
                 <div>
@@ -315,21 +321,39 @@ export function CowDetailPage({ cowId, onBack }: { cowId: number; onBack: () => 
                     </tbody>
                   </table>
                 </details>
-
-                {chat.map((c, i) => (
-                  <div key={i} className="border-t border-line pt-3">
-                    <div className="label mb-1">{c.question}</div>
-                    <p className="text-[13px] leading-5">{c.summary}</p>
-                    <ul className="mt-1.5 list-decimal pl-4 text-[12.5px] text-sub flex flex-col gap-0.5">
-                      {c.recommended_actions.map((act, j) => <li key={j}>{act}</li>)}
-                    </ul>
-                  </div>
-                ))}
               </>
-            ) : (
-              <p className="text-[13px] text-meta">
-                Активных аномалий нет. Ассистент отвечает на вопросы по текущим метрикам.
-              </p>
+            )}
+
+            {chat.length > 0 && (
+              <div className="flex flex-col gap-2.5 border-t border-line pt-3">
+                <span className="label">Диалог с ассистентом</span>
+                {chat.map((m, i) =>
+                  m.role === 'user' ? (
+                    <div key={i} className="flex justify-end">
+                      <span className="text-[12.5px] text-sub bg-surface border border-line rounded-md px-2.5 py-1.5 max-w-[85%]">
+                        {m.text}
+                      </span>
+                    </div>
+                  ) : (
+                    <div key={i} className="border-l-2 border-line pl-3 py-0.5">
+                      <p className="text-[13px] leading-5">{m.text}</p>
+                      {m.actions && m.actions.length > 0 && (
+                        <ul className="mt-1.5 list-decimal pl-4 text-[12.5px] text-sub flex flex-col gap-0.5">
+                          {m.actions.map((act, j) => <li key={j}>{act}</li>)}
+                        </ul>
+                      )}
+                      {m.source && (
+                        <div className="mono text-[10.5px] text-meta mt-1">
+                          {m.source}{m.mode === 'groq_rag' ? ' · Groq RAG' : ' · Qdrant'}
+                        </div>
+                      )}
+                    </div>
+                  ),
+                )}
+                {chatBusy && (
+                  <div className="text-[12px] text-meta">Ассистент формирует ответ…</div>
+                )}
+              </div>
             )}
           </div>
 

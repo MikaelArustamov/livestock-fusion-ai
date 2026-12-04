@@ -22,9 +22,15 @@ router = APIRouter(prefix="/api", tags=["alerts"])
 _sse_queues: set[asyncio.Queue] = set()
 
 
+class HistoryTurn(BaseModel):
+    role: str = Field(..., pattern="^(user|assistant)$")
+    content: str = Field(..., max_length=2000)
+
+
 class AskRequest(BaseModel):
     cow_id: int
     question: str = Field(..., min_length=3, max_length=500)
+    history: list[HistoryTurn] = Field(default_factory=list)
 
 
 def _alert_to_dict(a: Alert) -> dict:
@@ -158,6 +164,8 @@ def assistant_ask(payload: AskRequest, db: Session = Depends(get_db)):
     protocols = search_protocols(f"{payload.question}. корова {cow.tag_number}", top_k=3)
     memory = recall_incidents(cow.id, query=payload.question, top_k=3)
 
+    history = [{"role": t.role, "content": t.content} for t in payload.history[-6:]]
+
     prompt = (
         f"КОРОВА: {cow.tag_number} ({cow.name}), группа {cow.group_name}.\n"
         f"ПОСЛЕДНИЕ МЕТРИКИ:\n{metrics_text or '- данных нет'}\n\n"
@@ -167,7 +175,7 @@ def assistant_ask(payload: AskRequest, db: Session = Depends(get_db)):
         (f"\n\nПАМЯТЬ ПО КОРОВЕ:\n" + "\n".join(f"- {m['summary']}" for m in memory) if memory else "")
     )
 
-    answer = ask_llm(prompt, timeout=8.0)
+    answer = ask_llm(prompt, timeout=15.0, history=history)
     if answer:
         result = _fill_missing(answer, {"severity": "medium"})
         result["llm_mode"] = "groq_rag"

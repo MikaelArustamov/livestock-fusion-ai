@@ -1,3 +1,14 @@
+/** Парсит ISO-дату и с Z, и с +00:00, и наивную. */
+export function parseTs(iso: string): Date {
+  if (iso.endsWith('Z') || /[+-]\d{2}:?\d{2}$/.test(iso)) return new Date(iso)
+  return new Date(iso + 'Z')
+}
+
+/** Убирает служебную markdown-разметку (**, ##, `) из текстов протоколов. */
+export function stripMd(text: string): string {
+  return text.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/^#{1,3}\s+/gm, '').replace(/`/g, '')
+}
+
 export function fmtTime(sec: number): string {
   const s = Math.max(0, Math.floor(sec))
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`

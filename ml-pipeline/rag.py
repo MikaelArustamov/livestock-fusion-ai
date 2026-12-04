@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from datetime import datetime, timezone
 
 import httpx
@@ -29,39 +30,50 @@ def llm_configured() -> bool:
     return bool(get_settings().llm_api_key)
 
 
-def ask_llm(user_prompt: str, timeout: float = 6.0) -> dict | None:
-    """Вызывает OpenAI-совместимый /chat/completions. Возвращает dict или None (фолбэк)."""
+def ask_llm(user_prompt: str, timeout: float = 15.0, history: list[dict] | None = None) -> dict | None:
+    """Вызывает OpenAI-совместимый /chat/completions. Ретрай при сбое. None → офлайн-fallback."""
     s = get_settings()
     if not s.llm_api_key:
         log.info("LLM_API_KEY пуст — офлайн-режим (Qdrant)")
         return None
-    try:
-        resp = httpx.post(
-            f"{s.llm_base_url.rstrip('/')}/chat/completions",
-            headers={"Authorization": f"Bearer {s.llm_api_key}", "Content-Type": "application/json"},
-            json={
-                "model": s.llm_model,
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": user_prompt},
-                ],
-                "temperature": 0.2,
-                "max_tokens": 600,
-                "response_format": {"type": "json_object"},
-            },
-            timeout=timeout,
-        )
-        resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"]
-        parsed = json.loads(content)
-        if not isinstance(parsed, dict) or "summary" not in parsed:
-            log.warning("LLM вернул неожиданный формат: %s", str(parsed)[:200])
-            return None
-        log.info("LLM (%s) сформировал алерт", s.llm_model)
-        return parsed
-    except Exception as exc:  # noqa: BLE001
-        log.warning("LLM недоступен (%s) — офлайн-fallback на Qdrant", exc)
-        return None
+
+    messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    for turn in history or []:
+        role = "assistant" if turn.get("role") == "assistant" else "user"
+        messages.append({"role": role, "content": str(turn.get("content", ""))[:2000]})
+    messages.append({"role": "user", "content": user_prompt})
+
+    payload = {
+        "model": s.llm_model,
+        "messages": messages,
+        "temperature": 0.2,
+        "max_tokens": 1000,
+        "response_format": {"type": "json_object"},
+    }
+    headers = {"Authorization": f"Bearer {s.llm_api_key}", "Content-Type": "application/json"}
+    url = f"{s.llm_base_url.rstrip('/')}/chat/completions"
+
+    last_error = None
+    for attempt in (1, 2):
+        try:
+            resp = httpx.post(url, headers=headers, json=payload, timeout=timeout)
+            resp.raise_for_status()
+            content = resp.json()["choices"][0]["message"]["content"]
+            # qwen/reasoning-модели могут обернуть ответ в <think>…</think>
+            content = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
+            parsed = json.loads(content)
+            if not isinstance(parsed, dict) or "summary" not in parsed:
+                log.warning("LLM вернул неожиданный формат: %s", str(parsed)[:200])
+                return None
+            log.info("LLM (%s) ответил за попытку %d", s.llm_model, attempt)
+            return parsed
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+            log.warning("LLM попытка %d не удалась: %s", attempt, exc)
+            if attempt == 1:
+                time.sleep(1.0)
+    log.warning("LLM недоступен после 2 попыток (%s) — офлайн-fallback на Qdrant", last_error)
+    return None
 
 
 def _offline_alert(anomaly: dict, protocols: list[dict]) -> dict:

@@ -63,11 +63,11 @@ export const mlApi = {
   },
   ack: (id: number) => request<{ status: string }>(`/api/alerts/${id}/ack`, { method: 'POST' }),
   pipelineStatus: () => request<PipelineStatus>('/api/pipeline/status'),
-  ask: (cowId: number, question: string) =>
+  ask: (cowId: number, question: string, history: { role: 'user' | 'assistant'; content: string }[] = []) =>
     request<AskResult>('/api/assistant/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cow_id: cowId, question }),
+      body: JSON.stringify({ cow_id: cowId, question, history }),
     }),
   simulate: (scenario: 'tachycardia' | 'hyperthermia' | 'fusion') =>
     request<{ status: string; detail?: string }>(`/api/simulate/${scenario}`, { method: 'POST' }),
