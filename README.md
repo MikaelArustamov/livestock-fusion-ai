@@ -1,6 +1,10 @@
-# СтартСтада — веб-платформа компьютерного зрения для фермы
+# СтартСтада — веб-платформа компьютерного зрения и ИИ-ветеринарии для фермы
 
-MVP кейс-чемпионата: загрузка видео с коровами → анализ YOLOv8n + ByteTrack → рамки и события в плеере, обзор фермы, карточки животных с показаниями датчиков.
+MVP кейс-чемпионата: загрузка видео с коровами → анализ YOLOv8n + ByteTrack → рамки и события в плеере,
+обзор фермы, карточки животных с показаниями датчиков. Поверх — **распределённый ML-пайплайн**:
+Redis Streams, Sensor Fusion (видео + BLE-пульсометр Coospo H6), гибридный детектор аномалий
+(Z-score + IsolationForest), векторная база знаний на Qdrant, RAG ИИ-ветеринар на Groq (офлайн-fallback),
+алерты в браузер по SSE в реальном времени.
 
 ## Быстрый старт (macOS / Linux)
 
@@ -8,31 +12,34 @@ MVP кейс-чемпионата: загрузка видео с коровам
 ./start-platform.sh
 ```
 
-Скрипт сам создаст `.venv`, поставит зависимости, поднимет:
-- **Frontend + API через прокси:** http://localhost:5173
-- Backend API: http://localhost:8000 (Swagger: `/docs`)
+Скрипт одной командой поднимает: Redis (если установлен), FastAPI (:8000),
+3 ML-воркера (anomaly / rag / dispatcher), Vite (:5173). Остановка — Ctrl+C.
 
-Ручной запуск:
+- **Платформа:** http://localhost:5173
+- Swagger API: http://localhost:8000/docs
+
+## ИИ-ветеринар (Groq + Qdrant, работает и без ключа)
+
+1. Скопируйте `.env.example` → `.env` и вставьте ключ Groq (`gsk_...`, консоль: console.groq.com):
+
+   ```
+   LLM_API_KEY=gsk_...
+   LLM_MODEL=qwen/qwen3.8-27b
+   ```
+
+2. Без ключа всё работает: ассистент и алерты формируются офлайн из Qdrant-протоколов
+   (`llm_mode=offline_qdrant`), с ключом — полноценный RAG (`groq_rag`).
+3. Векторная база создаётся автоматически в `qdrant_storage/` при старте rag-воркера.
+
+## Пульсометр Coospo H6 (опционально, в отдельной вкладке)
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/uvicorn backend.app.main:app --port 8000   # терминал 1
-cd frontend && npm install && npm run dev            # терминал 2
+uv run python iot-bridge/coospo_ble_bridge.py --scan    # найти ремень (надеть, смочить электроды)
+uv run python iot-bridge/coospo_ble_bridge.py           # подключиться и слать пульс в платформу
 ```
 
-Поделиться ссылкой команде:
-
-```bash
-./share-demo.sh   # требует brew install cloudflared; выдаёт публичный URL на :5173
-```
-
-## Что умеет MVP
-
-- **Анализ видео**: загрузка MP4 → этапы «Загрузка → Анализ → Готово» → рамки «Корова 01…» следуют за животными, клик по событию перематывает плеер, тумблер рамок, пустое состояние («Коровы не обнаружены»), результат сохраняется после F5.
-- **Обзор**: KPI фермы, лента событий (включая проходы без подтверждённой метки), статусы датчиков.
-- **Животные**: поиск по номеру, карточка коровы — подтверждённые проходы, график показаний, статусы качества («Норма / Ноль / Пропуск / Устаревшие / Потеря связи»), бейдж `ТЕСТ`.
-- **Камера**: две виртуальные зоны (Zone A/B), симуляция потери/восстановления потока.
-- **Устройства**: привязка/перепривязка датчика по номеру (история измерений остаётся у прежней коровы), генерация фейковых показаний, тестовое показание с защитой от дублей (`idempotency_key`).
+Без ремня вся цепочка проверяется кнопками «Симуляция сценариев» на экране «Устройства»
+(тахикардия 122 bpm → алерт в браузере за 3–8 сек).
 
 ## Обучение модели
 
@@ -52,8 +59,9 @@ python cv-worker/evaluate.py --data dataset/data.yaml \
 ## Тесты
 
 ```bash
-.venv/bin/pytest backend/tests -q          # backend: seed, перепривязка, дубли, видео
-cd frontend && npm run build               # типы + сборка фронтенда
+uv run pytest -q                          # 60 тестов: backend, детектор, шина, Qdrant RAG
+cd frontend && npm run build              # типы + сборка фронтенда
+uv run python backend/tests/e2e_acceptance.py   # E2E в браузере (платформа должна работать)
 ```
 
 ## Docker
@@ -62,14 +70,38 @@ cd frontend && npm run build               # типы + сборка фронт�
 docker compose up --build   # платформа на http://localhost:8000 (фронт из dist отдаёт FastAPI)
 ```
 
+## Архитектура ML-пайплайна
+
+```
+[Coospo H6 (BLE)] ──► iot-bridge/coospo_ble_bridge.py ──► FastAPI (/api/telemetry) ──┐
+                                                                                     ▼
+[MP4 / Камера] ──► cv-worker (YOLOv8n + ByteTrack) ─────────────────────► [Redis Streams]
+                                                                                     │
+                       ┌─────────────────────────────────────────────────────────────┘
+                       ▼
+        [ml-pipeline/anomaly_worker.py]
+        (Sensor Fusion + Z-score + IsolationForest + Cooldown)
+                       │  stream:anomalies (только при отклонении!)
+                       ▼
+        [ml-pipeline/rag_worker.py]
+        (Qdrant: vet_protocols + cow_memory ──► Groq/qwen JSON, офлайн-fallback)
+                       │  stream:alerts
+                       ▼
+        [ml-pipeline/alert_dispatcher.py]
+        ├──► SQLite (таблица Alert)
+        └──► FastAPI SSE (/api/alerts/stream) ──► UI-тост + карточка коровы
+```
+
 ## Структура
 
 ```
-backend/    FastAPI + SQLAlchemy + SQLite (startstada.db), seed демо-данных
+backend/    FastAPI + SQLAlchemy + SQLite (startstada.db), SSE, алерты, симуляция сценариев
 cv-worker/  YOLOv8n + ByteTrack: inference.py, train.py, evaluate.py
-frontend/   React + TypeScript + Vite + Tailwind, Recharts, Lucide
+ml-pipeline/  event_bus (Redis Streams + SQLite fallback), detector (Z-score + IsolationForest),
+              vector_store (Qdrant + fastembed), rag_worker, alert_dispatcher, knowledge_base/
+iot-bridge/ coospo_ble_bridge.py — BLE-мост пульсометра
+frontend/   React + TypeScript + Vite + Tailwind, Recharts, Lucide, SSE-тосты
 demo-videos/ korovnik_demo.mp4, ferma_test.mp4, empty_no_cows.mp4 (H.264)
-uploads/    загруженные ролики · screenshots/ приёмка 1440x900 и 1280x800
 ```
 
 Демо-видео: Wikimedia Commons (© EU 2023 / Lukasz Kobus, CC BY 4.0; USDA FPAC — public domain).

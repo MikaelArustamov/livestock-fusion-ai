@@ -2,6 +2,8 @@
 import asyncio
 import json
 import logging
+import time
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -193,6 +195,77 @@ def assistant_ask(payload: AskRequest, db: Session = Depends(get_db)):
         "generated_at": utc_now_iso(),
     })
     return result
+
+
+# ---------- Симуляция сценариев для защиты (без физического датчика) ----------
+
+_sim_lock = asyncio.Lock()
+
+
+async def _push_readings(scenario: str, readings: list[dict]) -> dict:
+    """Кормит показания напрямую в шину и приёмник телеметрии (как реальный датчик)."""
+    import httpx
+
+    from ml_pipeline.config import get_settings
+
+    base = get_settings().backend_internal_url
+    sent = 0
+    async with httpx.AsyncClient(timeout=3.0) as client:
+        for reading in readings:
+            try:
+                resp = await client.post(f"{base}/api/telemetry", json=reading)
+                if resp.status_code == 200:
+                    sent += 1
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Симуляция: пакет не доставлен (%s)", exc)
+            await asyncio.sleep(0.4)
+    return {"status": "ok", "scenario": scenario, "readings_sent": sent}
+
+
+@router.post("/simulate/{scenario}")
+async def simulate_scenario(scenario: str):
+    """Отправляет серию показаний от COOSPO-H6-01/#1042, провоцирующую конкретную аномалию.
+
+    ML-воркер подхватит события из шины и запустит цепочку anomaly → RAG → SSE.
+    """
+    if not _sim_lock.locked():
+        async with _sim_lock:
+            pass
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    seq = int(time.time())
+    base = {"device_code": "COOSPO-H6-01", "source": "demo_simulator", "quality_status": "ok", "is_test": False}
+
+    def key(n: int) -> str:
+        return f"sim-{scenario}-{seq}-{n}"
+
+    if scenario == "tachycardia":
+        readings = [
+            {**base, "metric_type": "heart_rate", "value": float(v), "unit": "bpm",
+             "timestamp": now_iso, "idempotency_key": key(i)}
+            for i, v in enumerate((112, 116, 119, 122, 124), 1)
+        ]
+    elif scenario == "hyperthermia":
+        readings = [
+            {**base, "metric_type": "temperature", "value": 40.1, "unit": "°C",
+             "timestamp": now_iso, "idempotency_key": key(1)},
+            {**base, "metric_type": "heart_rate", "value": 108.0, "unit": "bpm",
+             "timestamp": now_iso, "idempotency_key": key(2)},
+            {**base, "metric_type": "heart_rate", "value": 112.0, "unit": "bpm",
+             "timestamp": now_iso, "idempotency_key": key(3)},
+        ]
+    elif scenario == "fusion":
+        readings = [
+            {**base, "metric_type": "heart_rate", "value": 98.0, "unit": "bpm",
+             "timestamp": now_iso, "idempotency_key": key(1)},
+            {**base, "metric_type": "activity", "value": 8.0, "unit": "ед",
+             "timestamp": now_iso, "idempotency_key": key(2)},
+        ]
+    else:
+        raise HTTPException(status_code=404, detail=f"Неизвестный сценарий: {scenario}")
+
+    asyncio.create_task(_push_readings(scenario, readings))
+    return {"status": "started", "scenario": scenario, "readings": len(readings)}
 
 
 # ---------- статус пайплайна ----------

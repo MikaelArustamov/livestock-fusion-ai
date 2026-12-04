@@ -54,6 +54,7 @@ class CowWindow:
     cv_events: deque = field(default_factory=lambda: deque(maxlen=200))  # (ts, kind, label)
     last_packet_ts: float | None = None
     last_cv_ts: float | None = None
+    stale_alerted: bool = False  # device_offline срабатывает один раз до появления нового пакета
 
 
 def utc_ts(dt: datetime | None = None) -> float:
@@ -141,6 +142,7 @@ class HybridDetector:
             w.rumination.append((t, value))
         w.quality_flags.append((t, quality_status))
         w.last_packet_ts = t
+        w.stale_alerted = False  # связь восстановилась — разрешаем будущий алерт о потере
 
     def ingest_cv_event(self, cow_id: int | None, payload: dict, ts: datetime | None = None) -> None:
         if cow_id is None:
@@ -243,7 +245,7 @@ class HybridDetector:
 
     # ---------- правила (уровень 1) ----------
 
-    def _rules(self, f: dict, ml_anom: bool) -> list[tuple[str, str, str]]:
+    def _rules(self, cow_id: int, f: dict, ml_anom: bool) -> list[tuple[str, str, str]]:
         """Возвращает [(anomaly_type, severity, rule_description)]."""
         out = []
         hr_mean = f["hr_mean"]
@@ -281,8 +283,12 @@ class HybridDetector:
                         "Fusion: животное задержано в зоне без выхода + отклонение пульса/активности"))
 
         if f["seconds_since_last_packet"] > self.stale_after_sec and f["seconds_since_last_packet"] < 86400:
-            out.append((DEVICE_OFFLINE, "low",
-                        f"Нет пакетов от датчика {f['seconds_since_last_packet']:.0f} сек"))
+            w = self.windows.get(cow_id)
+            if w is None or not w.stale_alerted:  # один раз до появления нового пакета
+                if w is not None:
+                    w.stale_alerted = True
+                out.append((DEVICE_OFFLINE, "low",
+                            f"Нет пакетов от датчика {f['seconds_since_last_packet']:.0f} сек"))
 
         return out
 
@@ -300,7 +306,7 @@ class HybridDetector:
         cutoff = now - self.window_sec
         hr_n = sum(1 for t, _v in w.hr if t >= cutoff)
 
-        for anomaly_type, severity, rule in self._rules(f, ml_anom):
+        for anomaly_type, severity, rule in self._rules(cow_id, f, ml_anom):
             # подтверждение длительности: нужно >=2 замера пульса в окне
             if anomaly_type in (TACHYCARDIA, BRADYCARDIA) and hr_n < 2:
                 continue

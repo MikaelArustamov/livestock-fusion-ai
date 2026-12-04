@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
-import { FlaskConical, Shuffle, Link2 } from 'lucide-react'
+import { FlaskConical, Shuffle, Link2, PlayCircle } from 'lucide-react'
 import { api, type Device } from '../api'
+import { mlApi } from '../mlApi'
 
 type OpResult = { ok: boolean; text: string }
+
+const SCENARIOS: { id: 'tachycardia' | 'hyperthermia' | 'fusion'; label: string; hint: string }[] = [
+  { id: 'tachycardia', label: 'Симулировать тахикардию 122 bpm', hint: 'пульс 112→124 за 5 пакетов → tachycardia_stress_estrus' },
+  { id: 'hyperthermia', label: 'Симулировать температуру 40.1°C', hint: 't° 40.1 + пульс 108 → hyperthermia_mastitis' },
+  { id: 'fusion', label: 'Симулировать Sensor Fusion аномалию', hint: 'пульс 98 + активность 8 → sensor_fusion_zone_stall (нужен stall с камеры)' },
+]
 
 export function DevicesPage() {
   const [devices, setDevices] = useState<Device[]>([])
@@ -111,6 +118,38 @@ export function DevicesPage() {
         </div>
 
         <div className="flex flex-col gap-4">
+          <div className="bg-white border border-line rounded-2xl p-5">
+            <h2 className="text-[16px] font-bold flex items-center gap-2">
+              <PlayCircle size={17} /> Симуляция сценариев для защиты
+            </h2>
+            <p className="text-muted text-[12.5px] mt-1">
+              Проверка полной цепочки ML-пайплайна без надетого ремня: датчик → шина → ML-воркер → Qdrant RAG → SSE-алерт
+            </p>
+            <div className="mt-3 flex flex-col gap-2">
+              {SCENARIOS.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={async () => {
+                    setBusy(true)
+                    try {
+                      await mlApi.simulate(s.id)
+                      setSimResult({ ok: true, text: `Сценарий «${s.label}» запущен: пакеты идут от COOSPO-H6-01 к #1042. Алерт появится через 3–8 сек.` })
+                    } catch (e) {
+                      setSimResult({ ok: false, text: e instanceof Error ? e.message : 'Ошибка запуска сценария' })
+                    } finally {
+                      setBusy(false)
+                    }
+                  }}
+                  disabled={busy}
+                  className="text-left bg-white border border-line hover:border-forest rounded-xl px-3.5 py-2.5 disabled:opacity-50"
+                >
+                  <div className="text-[13px] font-semibold text-forest">{s.label}</div>
+                  <div className="text-[11.5px] text-muted">{s.hint}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="bg-white border border-line rounded-2xl p-5">
             <h2 className="text-[16px] font-bold flex items-center gap-2">
               <Link2 size={16} /> Привязка датчика
