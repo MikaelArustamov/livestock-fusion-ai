@@ -69,8 +69,8 @@ def run():
             page.wait_for_timeout(2000)
             check(f"[{tag}] карточка: нет горизонтальной прокрутки", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))
             audit_dom(page, f"{tag} карточка")
-            body = page.locator("main").inner_text()
-            check(f"[{tag}] инспектор ИИ-ветеринара присутствует", "ИИ-Ветеринар" in body.upper() or "ИИ-ВЕТЕРИНАР" in body)
+            body = page.locator("body").inner_text()
+            check(f"[{tag}] панель ИИ-ветеринара присутствует", "ИИ-ВЕТЕРИНАР" in body.upper())
             page.screenshot(path=str(SHOTS / f"redesign-cow-detail-{tag}.png"), full_page=True)
 
             # Устройства
