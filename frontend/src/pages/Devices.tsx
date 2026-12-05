@@ -72,7 +72,7 @@ export function DevicesPage() {
 
   return (
     <div className="flex flex-col h-full">
-      <TopBar title="Устройства">
+      <TopBar title="Датчики" subtitle="Привязка датчиков к животным и тестовый генератор показаний — отсюда вносятся измерения">
         <span className="mono text-[12px] text-meta tabular">{devices.length} устройств</span>
       </TopBar>
 

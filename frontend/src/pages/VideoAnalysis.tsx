@@ -107,7 +107,7 @@ export function VideoAnalysisPage() {
 
   return (
     <div className="flex flex-col h-full">
-      <TopBar title="Видеоаналитика">
+      <TopBar title="Видеоаналитика" subtitle="Сюда загружается MP4 — после анализа появляются рамки и события проходов">
         <select
           className="h-8 px-2 rounded-md bg-surface border border-line text-[13px] outline-none focus:border-meta max-w-48 truncate"
           value={current?.id ?? ''}

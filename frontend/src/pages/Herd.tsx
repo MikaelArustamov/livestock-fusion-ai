@@ -35,7 +35,7 @@ export function HerdPage({ onOpenCow }: { onOpenCow: (id: number) => void }) {
 
   return (
     <div className="flex flex-col h-full">
-      <TopBar title="Стадо">
+      <TopBar title="Стадо" subtitle="Выберите животное — откроется карточка с биометрией и историей проходов">
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}

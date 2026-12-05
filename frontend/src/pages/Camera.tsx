@@ -19,7 +19,7 @@ export function CameraPage() {
 
   return (
     <div className="flex flex-col h-full">
-      <TopBar title="Камера" />
+      <TopBar title="Камера" subtitle="Виртуальные зоны прохода — источник CV-событий для карточек животных" />
       <div className="flex-1 min-h-0 flex overflow-y-auto">
         <div className="flex-1 min-w-0 border-r border-line">
           <div className="h-8 bg-surface border-b border-line flex items-center justify-between px-4">

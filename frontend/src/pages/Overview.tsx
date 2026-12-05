@@ -61,7 +61,7 @@ export function OverviewPage({ onNavigate, onOpenCow }: { onNavigate: (p: PageId
 
   return (
     <div className="flex flex-col h-full">
-      <TopBar title="Обзор">
+      <TopBar title="Обзор" subtitle="Живые алерты и состояние стада — раздел только для просмотра">
         <span className="mono text-[12px] text-meta">SSE-поток активен</span>
         <span className="w-1.5 h-1.5 rounded-full bg-ok" />
       </TopBar>

@@ -242,7 +242,7 @@ async def simulate_scenario(scenario: str):
 
     now_iso = datetime.now(timezone.utc).isoformat()
     seq = int(time.time())
-    base = {"device_code": "COOSPO-H6-01", "source": "demo_simulator", "quality_status": "ok", "is_test": False}
+    base = {"device_code": "COOSPO-H6-01", "source": "demo_simulator", "quality_status": "ok", "is_test": True}
 
     def key(n: int) -> str:
         return f"sim-{scenario}-{seq}-{n}"

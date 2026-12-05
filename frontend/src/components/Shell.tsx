@@ -9,7 +9,7 @@ const NAV: { id: PageId; label: string; icon: typeof Activity }[] = [
   { id: 'animals', label: 'Стадо', icon: Dog },
   { id: 'video', label: 'Видеоаналитика', icon: Video },
   { id: 'camera', label: 'Камера', icon: Cctv },
-  { id: 'devices', label: 'Устройства', icon: Cpu },
+  { id: 'devices', label: 'Датчики', icon: Cpu },
 ]
 
 function Dot({ ok }: { ok: boolean }) {
@@ -77,10 +77,13 @@ export function Sidebar({ page, onNavigate }: { page: PageId; onNavigate: (p: Pa
 }
 
 /** Топбар раздела: h-12, border-b, заголовок 15px font-medium, actions справа. */
-export function TopBar({ title, children }: { title: string; children?: React.ReactNode }) {
+export function TopBar({ title, subtitle, children }: { title: string; subtitle?: string; children?: React.ReactNode }) {
   return (
     <div className="h-12 shrink-0 border-b border-line flex items-center justify-between px-4 gap-3">
-      <h1 className="text-[15px] font-medium">{title}</h1>
+      <div className="flex items-baseline gap-3 min-w-0">
+        <h1 className="text-[15px] font-medium shrink-0">{title}</h1>
+        {subtitle && <span className="text-[12px] text-meta truncate">{subtitle}</span>}
+      </div>
       <div className="flex items-center gap-2">{children}</div>
     </div>
   )
