@@ -1,7 +1,7 @@
 """API ИИ-агента-ветеринара: диалог с tool calling, история, очистка контекста."""
 import json
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -12,19 +12,23 @@ from ..vet_agent import run_agent
 router = APIRouter(prefix="/api/agent", tags=["agent"])
 
 
+class ChatContext(BaseModel):
+    page: str | None = None
+    cow_id: int | None = None
+    group_id: int | None = None
+
+
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=2, max_length=1000)
     cow_id: int | None = None
     group_id: int | None = None
     mode: str = Field("chat", pattern="^(chat|weekly_report)$")
+    context: ChatContext = Field(default_factory=ChatContext)
     history: list[dict] = Field(default_factory=list)
 
 
 def _session_key(payload: ChatRequest) -> str:
-    if payload.cow_id:
-        return f"cow:{payload.cow_id}"
-    if payload.group_id:
-        return f"group:{payload.group_id}"
+    # Единая сквозная сессия: переписка не теряется при переходах между экранами
     return "global"
 
 
@@ -69,6 +73,7 @@ def agent_chat(payload: ChatRequest):
         message=payload.message,
         mode=payload.mode,
         history=history,
+        context=payload.context.model_dump(),
     )
 
     meta = {
@@ -92,9 +97,8 @@ def agent_chat(payload: ChatRequest):
 @router.get("/history")
 def agent_history(cow_id: int | None = Query(None), group_id: int | None = Query(None),
                   limit: int = Query(50, le=100)):
-    if not cow_id and not group_id:
-        raise HTTPException(status_code=400, detail="Укажите cow_id или group_id")
-    key = f"cow:{cow_id}" if cow_id else f"group:{group_id}"
+    # Единая глобальная сессия по умолчанию
+    key = f"cow:{cow_id}" if cow_id else f"group:{group_id}" if group_id else "global"
     db = SessionLocal()
     try:
         rows = db.scalars(
@@ -110,9 +114,7 @@ def agent_history(cow_id: int | None = Query(None), group_id: int | None = Query
 
 @router.delete("/history")
 def clear_history(cow_id: int | None = Query(None), group_id: int | None = Query(None)):
-    if not cow_id and not group_id:
-        raise HTTPException(status_code=400, detail="Укажите cow_id или group_id")
-    key = f"cow:{cow_id}" if cow_id else f"group:{group_id}"
+    key = f"cow:{cow_id}" if cow_id else f"group:{group_id}" if group_id else "global"
     db = SessionLocal()
     try:
         n = db.query(AgentMessage).filter(AgentMessage.session_key == key).delete()

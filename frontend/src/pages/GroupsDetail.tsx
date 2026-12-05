@@ -106,7 +106,7 @@ export function GroupDetailPage({ groupId, onBack, onOpenCow }: {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+      <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
         {/* Левая часть: вероятные причины */}
         <div className="flex-1 min-w-0 flex flex-col overflow-y-auto">
           <div className="h-8 shrink-0 bg-surface border-b border-line flex items-center px-4">
@@ -166,20 +166,18 @@ export function GroupDetailPage({ groupId, onBack, onOpenCow }: {
           )}
         </div>
 
-        {/* Правая панель: ИИ-ветеринар */}
-        <div className="w-full md:w-[380px] shrink-0 border-t md:border-t-0 md:border-l border-line flex flex-col">
-          <div className="h-12 shrink-0 border-b border-line flex items-center justify-between px-4">
+        {/* ИИ-ветеринар · Анализ группы */}
+        <div className="border-t border-line">
+          <div className="h-8 bg-surface border-b border-line flex items-center justify-between px-4">
             <span className="label">ИИ-Ветеринар · Анализ группы</span>
             {g.ai_summary.llm_mode && (
-              <span className="text-[11px] font-medium px-1.5 py-[1px] rounded border border-line mono">
+              <span className="text-[11px] font-medium px-1.5 py-[1px] rounded border border-line mono text-sub">
                 {g.ai_summary.llm_mode === 'groq_rag' ? 'Groq RAG' : 'Qdrant Offline'}
               </span>
             )}
           </div>
-
-          <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 flex flex-col gap-3">
+          <div className="px-4 py-3 flex flex-col gap-3">
             <p className="text-[13px] leading-5">{stripMd(g.ai_summary.summary)}</p>
-
             <div>
               <div className="label mb-1.5">Чеклист осмотра</div>
               <ul className="flex flex-col gap-1.5">
@@ -202,7 +200,6 @@ export function GroupDetailPage({ groupId, onBack, onOpenCow }: {
                 ))}
               </ul>
             </div>
-
             <div className="mono text-[11px] text-meta bg-surface border border-line rounded-md px-2 py-1 self-start">
               {g.ai_summary.source_doc}
             </div>

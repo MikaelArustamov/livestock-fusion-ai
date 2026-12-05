@@ -19,25 +19,30 @@ from ml_pipeline.config import get_settings
 
 log = logging.getLogger("vet_agent")
 
-AGENT_SYSTEM_PROMPT = (
-    "Ты — ИИ-агент-ветеринар платформы мониторинга стада «СтартСтада».\n"
-    "Правила:\n"
-    "1. Отвечай строго на русском языке.\n"
-    "2. Опирайся ТОЛЬКО на числа и факты, полученные от инструментов. Запрещено выдумывать показатели.\n"
-    "3. Формулируй выводы как поддержку принятия решений для осмотра животного, "
-    "а НЕ как окончательный ветеринарный диагноз.\n"
-    "4. Если просят отчёт за неделю — верни клинический отчёт по блокам в Markdown:\n"
-    "## Сводка статуса за 7 дней\n## Биометрия (BLE/датчики)\n## Поведение (CV)\n"
-    "## История алертов\n## Рекомендуемый план осмотра (2–4 шага со ссылкой на регламент).\n"
-    "5. Отвечай кратко и по делу: числа, находки, шаги."
-)
+AGENT_SYSTEM_PROMPT = """
+Ты — толковый помощник ветеринара на молочной ферме «СтартСтада».
+У тебя есть доступ к реальным данным фермы через инструменты.
+Правила:
+1. Отвечай на русском, коротко и по делу, как живой грамотный специалист.
+   Никаких канцелярских вступлений («Я могу предложить следующие варианты…»).
+2. Сначала главный вывод в 1-2 предложениях, затем 3-4 коротких пункта с фактами
+   (пульс, температура, поведение, вклад в надой) и конкретный совет для осмотра.
+3. Используй ТОЛЬКО цифры, полученные из инструментов. Ничего не выдумывай.
+4. НИКОГДА не упоминай названия инструментов, таблиц, полей, JSON, SQL — просто говори по сути.
+5. Выводы — это поддержка принятия решений для осмотра, а не окончательный диагноз.
+6. Если просят «возьми любую корову», «кого смотреть», «разбери кого-нибудь» — НЕ спрашивай ID:
+   сам посмотри сводку стада, выбери самую проблемную (или случайную, если просят) и сразу дай разбор.
+7. Отчёт за неделю — по блокам: Сводка за 7 дней; Биометрия (пульс, температура); Поведение
+   (лежание, хромота, кормовой стол); История алертов; План осмотра (2-4 шага с опорой на регламент).
+8. Если упоминаешь корову — пиши её номер как #1042 (с решёткой).
+"""
 
 TOOLS_SPEC = [
     {
         "type": "function",
         "function": {
             "name": "get_cow_weekly_report_data",
-            "description": "7-дневный профиль коровы: CV-метрики (лежание, хромота, кормовой стол), биометрия (пульс, температура, активность), группа и расчётный вклад в недобор молока группы.",
+            "description": "7-дневный профиль коровы: CV-метрики (лежание, хромота, кормовой стол), биометрия (пульс, температура, активность) и вклад в недобор молока группы.",
             "parameters": {
                 "type": "object",
                 "properties": {"cow_id": {"type": "string", "description": "ID коровы"}},
@@ -49,7 +54,7 @@ TOOLS_SPEC = [
         "type": "function",
         "function": {
             "name": "get_cow_alerts_history",
-            "description": "История всех алертов по корове за последние N дней: время, severity, триггер, статус ack.",
+            "description": "История алертов по корове за последние N дней: время, severity, триггер, статус ack.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -64,7 +69,7 @@ TOOLS_SPEC = [
         "type": "function",
         "function": {
             "name": "get_group_summary",
-            "description": "План/факт надоя производственной группы и список коров-виновников недобора с оценкой потерь.",
+            "description": "План/факт надоя производственной группы и список коров-виновников недобора.",
             "parameters": {
                 "type": "object",
                 "properties": {"group_id": {"type": "integer"}},
@@ -76,11 +81,41 @@ TOOLS_SPEC = [
         "type": "function",
         "function": {
             "name": "search_vet_protocols",
-            "description": "Векторный поиск по ветеринарным регламентам: возвращает релевантные фрагменты имена файлов-источников.",
+            "description": "Поиск по ветеринарным регламентам: релевантные фрагменты и файлы-источники.",
             "parameters": {
                 "type": "object",
                 "properties": {"query": {"type": "string"}},
                 "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_herd_overview",
+            "description": "Сводка по всему стаду: сколько голов, группы с недобором молока, коровы с активными алертами и аномалиями. Используй, когда просят «кого смотреть», «разбери любую корову», «что по стаду».",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "only_problematic": {"type": "boolean", "description": "только проблемные коровы"},
+                    "limit": {"type": "integer"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_cows",
+            "description": "Поиск коров: по части номера или клички, по группе, по симптому (хромота, лежание, температура, пульс, корм) или по статусу (critical, warning, normal).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "group_id": {"type": "integer"},
+                    "symptom": {"type": "string"},
+                    "status": {"type": "string"},
+                },
             },
         },
     },
@@ -201,6 +236,122 @@ def tool_search_vet_protocols(query: str) -> dict:
     }
 
 
+def tool_list_herd_overview(only_problematic: bool = True, limit: int = 10) -> dict:
+    from sqlalchemy import select
+
+    from .models import Alert, Cow, CowGroup, CowWeeklyMetrics
+
+    db = _db()
+    try:
+        total_cows = db.query(Cow).count()
+        groups = db.query(CowGroup).all()
+        deficient_groups = [
+            {"name": g.name, "plan": g.weekly_plan_liters, "actual": g.weekly_actual_liters,
+             "deficit": round(max(0.0, g.weekly_plan_liters - g.weekly_actual_liters), 1)}
+            for g in groups if g.weekly_actual_liters < g.weekly_plan_liters
+        ]
+        unack = db.scalars(
+            select(Alert).where(Alert.is_acknowledged.is_(False)).order_by(Alert.created_at.desc())
+        ).all()
+        top_cows: dict[int, dict] = {}
+        for a in unack[:40]:
+            if a.cow_id is None or a.cow_id in top_cows:
+                continue
+            cow = db.get(Cow, a.cow_id)
+            if cow is None:
+                continue
+            top_cows[a.cow_id] = {
+                "cow_id": cow.id, "tag_number": cow.tag_number, "name": cow.name,
+                "why": a.title, "severity": a.severity,
+            }
+        for m in db.query(CowWeeklyMetrics).all():
+            if m.cow_id in top_cows:
+                continue
+            bad = (m.lameness_days >= 2 or m.lameness_score >= 0.55 or m.avg_lying_hours > 13.2
+                   or m.max_temp_c >= 39.5 or m.tachycardia_episodes >= 2 or m.feed_visits_delta_pct <= -15)
+            if bad:
+                cow = db.get(Cow, m.cow_id)
+                top_cows[m.cow_id] = {
+                    "cow_id": m.cow_id, "tag_number": cow.tag_number if cow else f"#{m.cow_id}",
+                    "name": cow.name if cow else "", "why": "аномалии CV/биометрии за 7 дней",
+                    "severity": "high",
+                }
+        cows_out = list(top_cows.values())[:limit]
+        if not only_problematic:
+            extra = []
+            for cow in db.scalars(select(Cow).limit(50)).all():
+                if cow.id in top_cows:
+                    continue
+                extra.append({"cow_id": cow.id, "tag_number": cow.tag_number, "name": cow.name,
+                              "why": "в норме", "severity": "low"})
+            cows_out.extend(extra[:limit])
+        return {
+            "total_cows": total_cows,
+            "groups_with_deficit": deficient_groups,
+            "cows_with_alerts": len(unack),
+            "cows": cows_out,
+        }
+    finally:
+        db.close()
+
+
+def tool_find_cows(query: str | None = None, group_id: int | None = None,
+                   symptom: str | None = None, status: str | None = None) -> dict:
+    from .models import Cow, CowGroup, CowWeeklyMetrics
+
+    db = _db()
+    try:
+        q = db.query(Cow)
+        if group_id:
+            q = q.filter(Cow.group_id == int(group_id))
+        if query:
+            like = f"%{query.strip().lstrip('#')}%"
+            q = q.filter((Cow.tag_number.like(like)) | (Cow.name.like(f"%{query.strip()}%")))
+        cows = q.limit(60).all()
+        symptom_map = {
+            "хромота": lambda m: m.lameness_days >= 2 or m.lameness_score >= 0.55,
+            "лежание": lambda m: m.avg_lying_hours > 13.2,
+            "температура": lambda m: m.max_temp_c >= 39.5,
+            "пульс": lambda m: m.avg_hr_bpm > 95 or m.tachycardia_episodes >= 2,
+            "корм": lambda m: m.feed_visits_delta_pct <= -15,
+        }
+        sym_check = symptom_map.get((symptom or "").lower())
+        out = []
+        for cow in cows:
+            m = db.query(CowWeeklyMetrics).filter_by(cow_id=cow.id).first()
+            if sym_check and (m is None or not sym_check(m)):
+                continue
+            risk = "normal"
+            why = "в норме"
+            if m:
+                flags = []
+                if m.lameness_days >= 2 or m.lameness_score >= 0.55:
+                    flags.append(f"хромота {m.lameness_days} дн")
+                if m.avg_lying_hours > 13.2:
+                    flags.append(f"лежит {m.avg_lying_hours} ч/сут")
+                if m.max_temp_c >= 39.5:
+                    flags.append(f"t° {m.max_temp_c}")
+                if m.avg_hr_bpm > 95 or m.tachycardia_episodes >= 2:
+                    flags.append(f"пульс {m.avg_hr_bpm:.0f} bpm")
+                if m.feed_visits_delta_pct <= -15:
+                    flags.append(f"кормовой стол {m.feed_visits_delta_pct}%")
+                if flags:
+                    why = "; ".join(flags)
+                    risk = "critical" if len(flags) >= 2 else "warning"
+            if status and status != "normal" and risk != status:
+                continue
+            if status == "normal" and risk != "normal":
+                continue
+            group = db.get(CowGroup, cow.group_id) if cow.group_id else None
+            out.append({"cow_id": cow.id, "tag_number": cow.tag_number, "name": cow.name,
+                        "group": group.name if group else None, "status": risk, "findings": why})
+            if len(out) >= 15:
+                break
+        return {"cows": out}
+    finally:
+        db.close()
+
+
 TOOL_IMPL = {
     "get_cow_weekly_report_data": lambda args: tool_get_cow_weekly_report_data(args.get("cow_id", "")),
     "get_cow_alerts_history": lambda args: tool_get_cow_alerts_history(
@@ -208,6 +359,12 @@ TOOL_IMPL = {
     ),
     "get_group_summary": lambda args: tool_get_group_summary(int(args.get("group_id", 0))),
     "search_vet_protocols": lambda args: tool_search_vet_protocols(args.get("query", "")),
+    "list_herd_overview": lambda args: tool_list_herd_overview(
+        bool(args.get("only_problematic", True)), int(args.get("limit", 10))
+    ),
+    "find_cows": lambda args: tool_find_cows(
+        args.get("query"), args.get("group_id"), args.get("symptom"), args.get("status")
+    ),
 }
 
 
@@ -235,7 +392,6 @@ def _metric_status(value: float, warn: float, crit: float, higher_is_bad: bool =
 
 
 def build_report_card(cow_id: int) -> dict | None:
-
     data = tool_get_cow_weekly_report_data(str(cow_id))
     if "error" in data:
         return None
@@ -310,7 +466,7 @@ def build_offline_markdown(card: dict | None, hist: dict) -> str:
     km = {m["label"]: m for m in card["key_metrics"]}
     cause = card.get("suspected_cause", "")
     lines = [
-        f"## Сводка статуса за 7 дней",
+        "## Сводка статуса за 7 дней",
         f"Ключевой риск: **{cause or 'отклонений не выявлено'}**. "
         f"Оценка потерь молока: ~{card['estimated_milk_loss_l']} л/нед.",
         "",
@@ -340,27 +496,39 @@ def _llm_chat(messages: list[dict], tools: list[dict] | None = None) -> dict | N
     s = get_settings()
     if not s.llm_api_key:
         return None
-    try:
-        payload: dict = {"model": s.llm_model, "messages": messages, "temperature": 0.2, "max_tokens": 1400}
-        if tools:
-            payload["tools"] = tools
-            payload["tool_choice"] = "auto"
-        resp = httpx.post(
-            f"{s.llm_base_url.rstrip('/')}/chat/completions",
-            headers={"Authorization": f"Bearer {s.llm_api_key}", "Content-Type": "application/json"},
-            json=payload,
-            timeout=12.0,
-        )
-        resp.raise_for_status()
-        return resp.json()["choices"][0]["message"]
-    except Exception as exc:  # noqa: BLE001
-        log.warning("vet_agent LLM: %s", exc)
-        return None
+    headers = {"Authorization": f"Bearer {s.llm_api_key}", "Content-Type": "application/json"}
+    models = [s.llm_model, "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+    seen: set[str] = set()
+    models = [m for m in models if not (m in seen or seen.add(m))]
+    for model in models:
+        try:
+            payload: dict = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": 900}
+            if tools:
+                payload["tools"] = tools
+                payload["tool_choice"] = "auto"
+            resp = httpx.post(
+                f"{s.llm_base_url.rstrip('/')}/chat/completions",
+                headers=headers, json=payload, timeout=12.0,
+            )
+            if resp.status_code == 429:
+                retry_after = float(resp.headers.get("retry-after", 3))
+                log.warning("vet_agent LLM %s: 429, ждём %.0f с", model, retry_after)
+                import time as _t
+                _t.sleep(min(retry_after, 20.0))
+                continue
+            resp.raise_for_status()
+            msg = resp.json()["choices"][0]["message"]
+            msg["_model"] = model
+            return msg
+        except Exception as exc:  # noqa: BLE001
+            log.warning("vet_agent LLM %s: %s", model, exc)
+    return None
 
 
 def run_agent(cow_id: int | None, group_id: int | None, message: str,
-              mode: str = "chat", history: list[dict] | None = None) -> dict:
-    """Основной вход: возвращает reply_markdown + report_card + tools_used + sources."""
+              mode: str = "chat", history: list[dict] | None = None,
+              context: dict | None = None) -> dict:
+    """Основной вход: reply_markdown + report_card + tools_used + sources."""
     settings = get_settings()
     tools_used: list[str] = []
     sources: list[str] = []
@@ -368,73 +536,101 @@ def run_agent(cow_id: int | None, group_id: int | None, message: str,
     card = build_report_card(cow_id) if cow_id else None
     hist_tool = tool_get_cow_alerts_history(str(cow_id), 7) if cow_id else {"total": 0}
 
+    ctx = context or {}
+    ctx_bits = []
+    if ctx.get("page"):
+        ctx_bits.append(f"экран: {ctx['page']}")
+    if ctx.get("cow_id"):
+        ctx_bits.append(f"открыта корова #{ctx['cow_id']}")
+    if ctx.get("group_id"):
+        ctx_bits.append(f"открыта группа №{ctx['group_id']}")
     context_hint = ""
-    if mode == "weekly_report" and card:
+    if ctx_bits:
         context_hint = (
-            f"\n\n[Данные инструментов уже собраны]\n"
+            "\n\n[Контекст: ветеринар сейчас смотрит " + ", ".join(ctx_bits) +
+            ". Если вопрос без уточнения животного — ориентируйся на этот контекст, "
+            "но для вопросов про других коров или всё стадо свободно используй поиск.]"
+        )
+    if mode == "weekly_report" and card:
+        context_hint += (
+            "\n\n[Данные уже собраны]\n"
             f"weekly_metrics: {json.dumps(card['key_metrics'], ensure_ascii=False)}\n"
             f"estimated_milk_loss_l: {card['estimated_milk_loss_l']}\n"
             f"suspected_cause: {card.get('suspected_cause')}\n"
             f"алерты за 7 дней: {json.dumps(hist_tool.get('by_severity', {}), ensure_ascii=False)}\n"
-            f"Построи клинический отчёт по блокам. В конце — план осмотра."
+            "Построи клинический отчёт по блокам. В конце — план осмотра."
         )
         tools_used.extend(["get_cow_weekly_report_data", "get_cow_alerts_history"])
 
-    llm_messages: list[dict] = [{"role": "system", "content": AGENT_SYSTEM_PROMPT}]
+    llm_messages: list[dict] = [{"role": "system", "content": AGENT_SYSTEM_PROMPT + context_hint}]
     for turn in (history or [])[-6:]:
         llm_messages.append({"role": "user" if turn.get("role") == "user" else "assistant",
                              "content": str(turn.get("content", ""))[:1500]})
-    llm_messages.append({"role": "user", "content": message + context_hint})
+    llm_messages.append({"role": "user", "content": message})
 
     reply: str | None = None
+    llm_ok = False
     if settings.llm_api_key:
-        for _ in range(3):  # максимум 3 итерации tool-calling
+        for iteration in range(4):
             msg = _llm_chat(llm_messages, tools=TOOLS_SPEC)
             if msg is None:
-                break
+                if iteration >= 2:
+                    break
+                continue
             tool_calls = msg.get("tool_calls")
-            if not tool_calls:
-                content = re.sub(r"<think>.*?</think>", "", msg.get("content") or "", flags=re.S).strip()
-                if content:
-                    reply = content
-                break
-            llm_messages.append({"role": "assistant", "content": msg.get("content") or "",
-                                 "tool_calls": tool_calls})
-            for tc in tool_calls[:3]:
-                try:
-                    args = json.loads(tc["function"]["arguments"] or "{}")
-                except json.JSONDecodeError:
-                    args = {}
-                name = tc["function"]["name"]
-                tools_used.append(name)
-                if name == "search_vet_protocols":
-                    for h in tool_search_vet_protocols(args.get("query", ""))["results"]:
-                        if h["file"] not in sources:
-                            sources.append(h["file"])
-                result = dispatch_tool(name, args)
-                llm_messages.append({
-                    "role": "tool",
-                    "tool_call_id": tc["id"],
-                    "content": json.dumps(result, ensure_ascii=False)[:3000],
-                })
+            if tool_calls:
+                llm_messages.append({"role": "assistant", "content": msg.get("content") or "",
+                                     "tool_calls": tool_calls})
+                for tc in tool_calls[:3]:
+                    try:
+                        args = json.loads(tc["function"]["arguments"] or "{}")
+                    except json.JSONDecodeError:
+                        args = {}
+                    name = tc["function"]["name"]
+                    tools_used.append(name)
+                    if name == "search_vet_protocols":
+                        for h in tool_search_vet_protocols(args.get("query", ""))["results"]:
+                            if h["file"] not in sources:
+                                sources.append(h["file"])
+                    result = dispatch_tool(name, args)
+                    llm_messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "content": json.dumps(result, ensure_ascii=False)[:1600],
+                    })
+                continue
+            content = re.sub(r"<think>.*?</think>", "", msg.get("content") or "", flags=re.S).strip()
+            if content:
+                reply = content
+                llm_ok = True
+            else:
+                # модель задумалась/пустой ответ — мягкая доводка
+                llm_messages.append({"role": "user", "content": "Используй данные инструментов и дай финальный ответ сейчас."})
+            break
 
     if reply is None:
-        # офлайн-fallback: детерминированный отчёт из SQLite/Qdrant
+        # офлайн-fallback: всё собирается локально
         if mode == "weekly_report":
             reply = build_offline_markdown(card, hist_tool)
-            if card is None and cow_id:
-                reply = "## Отчёт\nДанные по корове не найдены."
-        else:
+        elif cow_id and card:
             reply = (
-                f"Отвечаю по локальным данным фермы (LLM недоступен).\n\n"
-                + (f"Оценка потерь молока: ~{card['estimated_milk_loss_l']} л/нед. "
-                   f"Вероятная причина: {card.get('suspected_cause', '—')}.\n"
-                   f"План осмотра: " + "; ".join(card["checklist"][:2]) + "."
-                   if card else
-                   "Активных аномалий по этому животному нет.")
+                f"По {card.get('cow_id', 'этой корове')}: оценка потерь молока ~{card['estimated_milk_loss_l']} л/нед, "
+                f"вероятная причина — {card.get('suspected_cause', 'не выявлена')}.\n\n"
+                "План осмотра:\n" + "\n".join(f"- {s}" for s in card["checklist"][:3])
             )
+        else:
+            overview = tool_list_herd_overview(only_problematic=True, limit=5)
+            lines = ["Смотрю стадо целиком."]
+            if overview.get("cows_with_alerts"):
+                lines.append(f"Активных алертов: {overview['cows_with_alerts']}.")
+            for g in overview.get("groups_with_deficit", [])[:2]:
+                lines.append(f"- {g['name']}: недобор {g['deficit']} л")
+            for c in overview.get("cows", [])[:4]:
+                lines.append(f"- {c['tag_number']}: {c['why']}")
+            if len(lines) == 1:
+                lines.append("Проблемных коров нет — стадо в норме.")
+            reply = "\n".join(lines)
 
-    # Краткая справка от протоколов даже при успехе LLM (для sources)
     if not sources and cow_id:
         try:
             for h in tool_search_vet_protocols(message or "осмотр коровы")["results"]:
@@ -442,13 +638,15 @@ def run_agent(cow_id: int | None, group_id: int | None, message: str,
         except Exception:  # noqa: BLE001
             pass
     tools_used = list(dict.fromkeys(tools_used))
-    if mode == "weekly_report" and "search_vet_protocols" not in tools_used:
-        tools_used.append("search_vet_protocols")
 
     return {
         "reply_markdown": reply or "",
         "report_card": card if mode == "weekly_report" else None,
         "tools_used": tools_used,
         "sources": sources[:3],
-        "engine": "groq_agent" if reply is not None and settings.llm_api_key else "offline_fallback",
+        "engine": "groq_agent" if llm_ok else "offline_fallback",
     }
+
+
+def data_tag(card: dict) -> str:
+    return card.get("cow_id", "")

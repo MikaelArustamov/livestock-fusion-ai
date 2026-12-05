@@ -117,13 +117,13 @@ export interface AgentMessageRow {
 }
 
 export const agentApi = {
-  chat: (payload: { message: string; cow_id?: number; group_id?: number; mode: 'chat' | 'weekly_report'; history?: { role: string; content: string }[] }) =>
+  chat: (payload: { message: string; cow_id?: number; group_id?: number; mode: 'chat' | 'weekly_report'; context?: { page: string | null; cow_id: number | null; group_id: number | null }; history?: { role: string; content: string }[] }) =>
     request<AgentReply>('/api/agent/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  history: (cowId: number) => request<AgentMessageRow[]>(`/api/agent/history?cow_id=${cowId}`),
-  clearHistory: (cowId: number) =>
-    request<{ status: string; deleted: number }>(`/api/agent/history?cow_id=${cowId}`, { method: 'DELETE' }),
+  history: (cowId?: number) => request<AgentMessageRow[]>(`/api/agent/history${cowId ? `?cow_id=${cowId}` : ''}`),
+  clearHistory: (cowId?: number) =>
+    request<{ status: string; deleted: number }>(`/api/agent/history${cowId ? `?cow_id=${cowId}` : ''}`, { method: 'DELETE' }),
 }

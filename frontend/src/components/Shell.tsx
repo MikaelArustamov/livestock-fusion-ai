@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Activity, Dog, Video, Cpu, BarChart3 } from 'lucide-react'
+import { Activity, Dog, Video, Cpu, BarChart3, PanelRight } from 'lucide-react'
 import { mlApi, type PipelineStatus } from '../mlApi'
+import { useUi } from '../ui'
 
 export type PageId = 'overview' | 'animals' | 'groups' | 'video' | 'devices'
 
@@ -99,13 +100,24 @@ export function MobileNav({ page, onNavigate }: { page: PageId; onNavigate: (p: 
 
 /** Топбар раздела: h-12, border-b, заголовок 15px font-medium, actions справа. */
 export function TopBar({ title, subtitle, children }: { title: string; subtitle?: string; children?: React.ReactNode }) {
+  const { panelOpen, setPanelOpen } = useUi()
   return (
     <div className="h-12 shrink-0 border-b border-line flex items-center justify-between px-4 gap-3">
       <div className="flex items-baseline gap-3 min-w-0">
         <h1 className="text-[15px] font-medium shrink-0">{title}</h1>
         {subtitle && <span className="text-[12px] text-meta truncate">{subtitle}</span>}
       </div>
-      <div className="flex items-center gap-2">{children}</div>
+      <div className="flex items-center gap-2">
+        {children}
+        <button
+          onClick={() => setPanelOpen(!panelOpen)}
+          title={panelOpen ? 'Скрыть ИИ-Ветеринара' : 'Показать ИИ-Ветеринара'}
+          className={'h-8 w-8 rounded-md border inline-flex items-center justify-center shrink-0 ' +
+            (panelOpen ? 'border-forest text-forest bg-surface' : 'border-line text-sub hover:text-ink hover:bg-surface')}
+        >
+          <PanelRight size={15} strokeWidth={1.6} />
+        </button>
+      </div>
     </div>
   )
 }
