@@ -86,3 +86,44 @@ export function subscribeAlerts(onAlert: (a: Alert) => void, onConnect?: () => v
   es.onerror = () => { /* EventSource переподключается сам */ }
   return () => es.close()
 }
+
+
+// ---------- ИИ-агент ----------
+
+export interface AgentReportCard {
+  period: string
+  cow_id: string
+  risk_level: 'normal' | 'warning' | 'high' | 'critical'
+  estimated_milk_loss_l: number
+  key_metrics: { label: string; value: string; status: 'normal' | 'warning' | 'critical' }[]
+  checklist: string[]
+  suspected_cause?: string
+}
+
+export interface AgentReply {
+  reply_markdown: string
+  report_card: AgentReportCard | null
+  tools_used: string[]
+  sources: string[]
+  engine: 'groq_agent' | 'offline_fallback'
+}
+
+export interface AgentMessageRow {
+  id: number
+  role: 'user' | 'assistant'
+  content: string
+  meta: { report_card?: AgentReportCard | null; tools_used?: string[]; sources?: string[]; engine?: string; mode?: string }
+  created_at: string
+}
+
+export const agentApi = {
+  chat: (payload: { message: string; cow_id?: number; group_id?: number; mode: 'chat' | 'weekly_report'; history?: { role: string; content: string }[] }) =>
+    request<AgentReply>('/api/agent/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  history: (cowId: number) => request<AgentMessageRow[]>(`/api/agent/history?cow_id=${cowId}`),
+  clearHistory: (cowId: number) =>
+    request<{ status: string; deleted: number }>(`/api/agent/history?cow_id=${cowId}`, { method: 'DELETE' }),
+}

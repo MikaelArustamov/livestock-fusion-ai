@@ -8,6 +8,7 @@ import { api, type CowDetail } from '../api'
 import { fmtClockSec, fmtDateTime, parseTs, stripMd, healthScore, QUALITY_LABELS, QUALITY_STYLES } from '../utils'
 import { BtnOutline, SevTag, TopBar } from '../components/Shell'
 import { mlApi, type Alert } from '../mlApi'
+import { AgentPanel } from '../components/AgentPanel'
 import { useMl } from '../mlProvider'
 
 type Range = 300 | 900 // 5м / 15м
@@ -23,6 +24,7 @@ export function CowDetailPage({ cowId, onBack }: { cowId: number; onBack: () => 
   const [question, setQuestion] = useState('')
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
   const { alertsVersion } = useMl()
+  const [panelTab, setPanelTab] = useState<'alerts' | 'agent'>('alerts')
 
   const load = useCallback(() => {
     api.cow(cowId).then(setDetail).catch(() => {})
@@ -254,16 +256,28 @@ export function CowDetailPage({ cowId, onBack }: { cowId: number; onBack: () => 
 
         {/* Правая панель: ИИ-ветеринар */}
         <div className="w-full md:w-[380px] shrink-0 border-t md:border-t-0 md:border-l border-line flex flex-col min-h-0">
-          <div className="h-12 shrink-0 border-b border-line flex items-center justify-between px-4">
+          <div className="h-11 shrink-0 border-b border-line flex items-center justify-between px-4">
             <span className="label">ИИ-Ветеринар</span>
-            {activeAlert && (
-              <span className="text-[11px] font-medium px-1.5 py-[1px] rounded border border-line mono">
-                {activeAlert.llm_mode === 'groq_rag' ? 'Groq RAG' : 'Qdrant Offline'}
-              </span>
-            )}
+            <div className="flex items-center rounded-md border border-line p-0.5 gap-0.5">
+              <button
+                onClick={() => setPanelTab('alerts')}
+                className={'h-7 px-2 rounded text-[12px] font-medium inline-flex items-center gap-1.5 ' +
+                  (panelTab === 'alerts' ? 'bg-active text-ink' : 'text-sub hover:text-ink')}
+              >
+                Алерты
+                {alerts.some((a) => !a.is_acknowledged) && <span className="w-1.5 h-1.5 rounded-full bg-crit" />}
+              </button>
+              <button
+                onClick={() => setPanelTab('agent')}
+                className={'h-7 px-2 rounded text-[12px] font-medium ' +
+                  (panelTab === 'agent' ? 'bg-active text-ink' : 'text-sub hover:text-ink')}
+              >
+                Агент · Отчёты
+              </button>
+            </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 flex flex-col gap-4">
+          <div className={'flex-1 min-h-0 ' + (panelTab === 'alerts' ? 'overflow-y-auto px-4 py-3 flex flex-col gap-4' : 'hidden')}>
             {activeAlert && (
               <>
                 <div>
@@ -324,6 +338,19 @@ export function CowDetailPage({ cowId, onBack }: { cowId: number; onBack: () => 
               </>
             )}
 
+            {panelTab === 'alerts' && (
+            <div className="border-t border-line pt-3">
+              <button
+                onClick={() => {
+                  setPanelTab('agent')
+                  ask('Сформируй отчёт по корове за неделю')
+                }}
+                className="h-8 px-3 text-[12.5px] font-medium rounded-md bg-forest text-white w-full"
+              >
+                Сформировать отчёт за 7 дней →
+              </button>
+            </div>
+            )}
             {chat.length > 0 && (
               <div className="flex flex-col gap-2.5 border-t border-line pt-3">
                 <span className="label">Диалог с ассистентом</span>
@@ -357,7 +384,12 @@ export function CowDetailPage({ cowId, onBack }: { cowId: number; onBack: () => 
             )}
           </div>
 
-          {/* Закреплённый инпут + чипы */}
+          {panelTab === 'agent' && (
+            <AgentPanel cowId={cowId} tag={detail?.tag_number ?? `#${cowId}`} />
+          )}
+
+          {/* Закреплённый инпут + чипы (вкладка Алерты) */}
+          {panelTab === 'alerts' && (
           <div className="shrink-0 border-t border-line p-3 flex flex-col gap-2">
             <div className="flex gap-1.5 flex-wrap">
               {['Оцени текущий риск', 'Почему вырос пульс?', 'План действий'].map((q) => (
@@ -396,6 +428,7 @@ export function CowDetailPage({ cowId, onBack }: { cowId: number; onBack: () => 
               </button>
             </div>
           </div>
+          )}
         </div>
       </div>
     </div>

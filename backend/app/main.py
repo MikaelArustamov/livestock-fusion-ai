@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse
 from starlette.responses import StreamingResponse
 
 from .database import BASE_DIR, UPLOADS_DIR, init_db
-from .routers import alerts, devices, farm, groups, telemetry, videos
+from .routers import agent, alerts, devices, farm, groups, telemetry, videos
 from .seed import seed_if_empty
 
 app = FastAPI(title="СтартСтада API", version="1.0.0")
@@ -24,6 +24,7 @@ app.include_router(devices.router)
 app.include_router(telemetry.router)
 app.include_router(alerts.router)
 app.include_router(groups.router)
+app.include_router(agent.router)
 
 
 @app.on_event("startup")
