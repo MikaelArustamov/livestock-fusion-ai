@@ -80,6 +80,7 @@ jobs:
     needs: docker
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    continue-on-error: true  # деплой не роняет pipeline, пока не настроены секреты VPS
     environment: production
     steps:
       - name: Деплой на VPS по SSH

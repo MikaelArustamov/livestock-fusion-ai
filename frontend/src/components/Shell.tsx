@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Activity, Dog, Video, Cctv, Cpu } from 'lucide-react'
+import { Activity, Dog, Video, Cpu, BarChart3 } from 'lucide-react'
 import { mlApi, type PipelineStatus } from '../mlApi'
 
-export type PageId = 'overview' | 'animals' | 'video' | 'camera' | 'devices'
+export type PageId = 'overview' | 'animals' | 'groups' | 'video' | 'devices'
 
 const NAV: { id: PageId; label: string; icon: typeof Activity }[] = [
   { id: 'overview', label: 'Обзор', icon: Activity },
   { id: 'animals', label: 'Стадо', icon: Dog },
+  { id: 'groups', label: 'Группы и надои', icon: BarChart3 },
   { id: 'video', label: 'Видеоаналитика', icon: Video },
-  { id: 'camera', label: 'Камера', icon: Cctv },
   { id: 'devices', label: 'Датчики', icon: Cpu },
 ]
 
@@ -45,7 +45,7 @@ function PipelineFooter() {
 
 export function Sidebar({ page, onNavigate }: { page: PageId; onNavigate: (p: PageId) => void }) {
   return (
-    <aside className="w-[220px] shrink-0 bg-panel border-r border-line flex flex-col">
+    <aside className="hidden md:flex w-[220px] shrink-0 bg-panel border-r border-line flex flex-col">
       <div className="h-12 border-b border-line flex items-center px-4 gap-2">
         <span className="w-4 h-4 rounded-[4px] bg-forest flex items-center justify-center">
           <span className="w-1.5 h-1.5 rounded-full bg-ok" />
@@ -73,6 +73,27 @@ export function Sidebar({ page, onNavigate }: { page: PageId; onNavigate: (p: Pa
         <PipelineFooter />
       </div>
     </aside>
+  )
+}
+
+/** Мобильная навигация: горизонтальные чипы (только <md). */
+export function MobileNav({ page, onNavigate }: { page: PageId; onNavigate: (p: PageId) => void }) {
+  return (
+    <div className="md:hidden shrink-0 border-b border-line bg-panel px-2 py-1.5 flex gap-1 overflow-x-auto">
+      {NAV.map(({ id, label, icon: Icon }) => (
+        <button
+          key={id}
+          onClick={() => onNavigate(id)}
+          className={
+            'h-8 px-2.5 rounded-md inline-flex items-center gap-1.5 text-[12.5px] whitespace-nowrap shrink-0 ' +
+            (page === id ? 'bg-active text-ink font-medium' : 'text-sub hover:text-ink')
+          }
+        >
+          <Icon size={14} strokeWidth={1.6} />
+          {label}
+        </button>
+      ))}
+    </div>
   )
 }
 

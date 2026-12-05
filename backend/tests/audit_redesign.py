@@ -74,7 +74,7 @@ def run():
             page.screenshot(path=str(SHOTS / f"redesign-cow-detail-{tag}.png"), full_page=True)
 
             # Устройства
-            page.locator("button", has_text="Устройства").first.click()
+            page.locator("button", has_text="Датчики").first.click()
             page.wait_for_selector("text=Тестирование ML-пайплайна", timeout=8000)
             page.wait_for_timeout(800)
             check(f"[{tag}] устройства: нет горизонтальной прокрутки", page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"))

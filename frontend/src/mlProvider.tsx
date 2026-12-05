@@ -73,7 +73,7 @@ export function MlProvider({ children, onOpenCow }: { children: React.ReactNode;
   return (
     <MlContext.Provider value={{ status, refreshStatus, alertsVersion, bumpAlerts }}>
       {children}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-[340px]">
+      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-[340px] max-w-[calc(100vw-2rem)]">
         {toasts.map(({ key, alert }) => (
           <div
             key={key}

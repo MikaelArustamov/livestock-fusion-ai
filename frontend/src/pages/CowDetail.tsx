@@ -253,7 +253,7 @@ export function CowDetailPage({ cowId, onBack }: { cowId: number; onBack: () => 
         </div>
 
         {/* Правая панель: ИИ-ветеринар */}
-        <div className="w-[380px] shrink-0 border-l border-line flex flex-col min-h-0">
+        <div className="w-full md:w-[380px] shrink-0 border-t md:border-t-0 md:border-l border-line flex flex-col min-h-0">
           <div className="h-12 shrink-0 border-b border-line flex items-center justify-between px-4">
             <span className="label">ИИ-Ветеринар</span>
             {activeAlert && (

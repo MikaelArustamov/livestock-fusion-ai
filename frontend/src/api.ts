@@ -146,3 +146,49 @@ export const api = {
   analyzeVideo: (id: number) => request<Video>(`/api/videos/${id}/analyze`, { method: 'POST' }),
   deleteVideo: (id: number) => request<{ status: string }>(`/api/videos/${id}`, { method: 'DELETE' }),
 }
+
+
+// ---------- Группы и надои ----------
+
+export interface GroupShort {
+  id: number
+  name: string
+  cow_count: number
+  weekly_plan_liters: number
+  weekly_actual_liters: number
+  deficit_liters: number
+  deficit_pct: number
+  status: 'normal' | 'warning' | 'critical'
+  flagged_cows_count: number
+  week_label: string
+}
+
+export interface GroupCulprit {
+  cow_id: number
+  tag_number: string
+  name: string
+  estimated_loss_liters: number
+  contribution_pct: number
+  risk_score: number
+  suspected_cause: string
+  cv_findings: string[]
+  biometric_findings: string[]
+  metrics: Record<string, number | null>
+}
+
+export interface GroupDetail extends GroupShort {
+  culprits: GroupCulprit[]
+  healthy_count: number
+  ai_summary: { summary: string; priority_actions: string[]; source_doc: string; llm_mode?: string }
+}
+
+export const groupsApi = {
+  list: () => request<GroupShort[]>('/api/groups'),
+  detail: (id: number) => request<GroupDetail>(`/api/groups/${id}`),
+  updateYield: (id: number, liters: number) =>
+    request<GroupDetail>(`/api/groups/${id}/yield`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ weekly_actual_liters: liters }),
+    }),
+}

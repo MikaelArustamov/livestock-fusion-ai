@@ -66,7 +66,7 @@ def test_seed_created_demo_data(client):
     assert sum(1 for d in devices if d["device_code"].startswith("SIM-")) == 4 and any(d["device_code"] == "COOSPO-H6-01" for d in devices)
 
     dash = client.get("/api/dashboard").json()
-    assert dash["cows_total"] == 5
+    assert dash["cows_total"] == 300  # 10 групп × 30 голов
     assert dash["devices_total"] == 5
     assert len(dash["events"]) > 0
 

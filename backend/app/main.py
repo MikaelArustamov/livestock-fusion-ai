@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse
 from starlette.responses import StreamingResponse
 
 from .database import BASE_DIR, UPLOADS_DIR, init_db
-from .routers import alerts, devices, farm, telemetry, videos
+from .routers import alerts, devices, farm, groups, telemetry, videos
 from .seed import seed_if_empty
 
 app = FastAPI(title="СтартСтада API", version="1.0.0")
@@ -23,6 +23,7 @@ app.include_router(farm.router)
 app.include_router(devices.router)
 app.include_router(telemetry.router)
 app.include_router(alerts.router)
+app.include_router(groups.router)
 
 
 @app.on_event("startup")
@@ -33,6 +34,8 @@ def startup():
     db = SessionLocal()
     try:
         seed_if_empty(db)
+        from .seed_groups import seed_groups
+        seed_groups(db)
     finally:
         db.close()
 

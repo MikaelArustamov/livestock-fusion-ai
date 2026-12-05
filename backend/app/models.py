@@ -53,10 +53,46 @@ class Cow(Base):
     tag_number: Mapped[str] = mapped_column(String(50), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(100), default="")
     group_name: Mapped[str] = mapped_column(String(100), default="")
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("cow_groups.id"), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(30), default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     assignments: Mapped[list["DeviceAssignment"]] = relationship(back_populates="cow")
+    weekly_metrics: Mapped["CowWeeklyMetrics | None"] = relationship(back_populates="cow")
+
+
+class CowGroup(Base):
+    __tablename__ = "cow_groups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    cow_count: Mapped[int] = mapped_column(Integer, default=30)
+    weekly_plan_liters: Mapped[float] = mapped_column(Float, default=0.0)
+    weekly_actual_liters: Mapped[float] = mapped_column(Float, default=0.0)
+    week_label: Mapped[str] = mapped_column(String(50), default="Текущая неделя")
+
+
+class CowWeeklyMetrics(Base):
+    """7-дневная сводка CV + биометрии по корове (для атрибуции недобора молока)."""
+
+    __tablename__ = "cow_weekly_metrics"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cow_id: Mapped[int] = mapped_column(ForeignKey("cows.id"), unique=True, index=True)
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("cow_groups.id"), nullable=True, index=True)
+    # CV
+    avg_lying_hours: Mapped[float] = mapped_column(Float, default=11.0)
+    lameness_score: Mapped[float] = mapped_column(Float, default=0.05)
+    lameness_days: Mapped[int] = mapped_column(Integer, default=0)
+    feed_visits_delta_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    # Биометрия
+    avg_temp_c: Mapped[float] = mapped_column(Float, default=38.6)
+    max_temp_c: Mapped[float] = mapped_column(Float, default=38.9)
+    avg_hr_bpm: Mapped[float] = mapped_column(Float, default=68.0)
+    tachycardia_episodes: Mapped[int] = mapped_column(Integer, default=0)
+    activity_delta_pct: Mapped[float] = mapped_column(Float, default=0.0)
+
+    cow: Mapped["Cow"] = relationship(back_populates="weekly_metrics")
 
 
 class Device(Base):
