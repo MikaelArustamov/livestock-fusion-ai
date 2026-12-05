@@ -23,6 +23,7 @@ class Video(Base):
     status: Mapped[str] = mapped_column(String(20), default="uploading")  # uploading|analyzing|done|error
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     found_any: Mapped[bool] = mapped_column(Boolean, default=False)
+    analysis_json: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     tracks: Mapped[list["VideoDetectionTrack"]] = relationship(

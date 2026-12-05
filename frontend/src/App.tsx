@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { MobileNav, Sidebar, TopBar, type PageId } from './components/Shell'
 import { OverviewPage } from './pages/Overview'
-import { VideoAnalysisPage } from './pages/VideoAnalysis'
+import { VideoAnalysisPage } from './pages/VideoAnalytics'
 import { HerdPage } from './pages/Herd'
 import { CowDetailPage } from './pages/CowDetail'
 import { GroupsListPage } from './pages/Groups'

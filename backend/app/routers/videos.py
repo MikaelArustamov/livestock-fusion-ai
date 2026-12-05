@@ -1,4 +1,5 @@
 import json
+import logging
 import subprocess
 import sys
 import threading
@@ -16,11 +17,12 @@ from ..schemas import VideoDetailOut, VideoOut, VideoUploadedOut
 
 router = APIRouter(prefix="/api/videos", tags=["videos"])
 
-CV_WORKER = BASE_DIR / "cv-worker" / "inference.py"
+CV_WORKER = BASE_DIR / "backend" / "app" / "cv_pipeline.py"
 
 # video_id -> запущен ли процесс анализа (внутрипроцессная защита от дублей)
 _analyzing: set[int] = set()
 _analyzing_lock = threading.Lock()
+_popen_by_video: dict[int, subprocess.Popen] = {}
 
 
 def _probe(path: Path) -> tuple[float, int, int]:
@@ -28,7 +30,7 @@ def _probe(path: Path) -> tuple[float, int, int]:
     if not cap.isOpened():
         raise HTTPException(status_code=400, detail="Не удалось прочитать MP4-файл (проверьте кодек H.264)")
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
-    frames = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+    frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     duration = frames / fps if fps > 0 else 0.0
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
@@ -40,11 +42,13 @@ def _run_worker(video_id: int, video_path: str, db_path: Path) -> None:
     from ..database import SessionLocal
 
     proc = subprocess.Popen(
-        [sys.executable, str(CV_WORKER), "--video", video_path, "--db", str(db_path), "--video-id", str(video_id)],
+        [sys.executable, str(CV_WORKER), "--video", video_path, "--out", str(_out_json(video_id))],
         cwd=str(BASE_DIR),
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
+    _popen_by_video[video_id] = proc
     _, stderr = proc.communicate()
+    _popen_by_video.pop(video_id, None)
 
     db = SessionLocal()
     try:
@@ -52,45 +56,41 @@ def _run_worker(video_id: int, video_path: str, db_path: Path) -> None:
         if video is None:
             return
         if proc.returncode == 0:
+            if Path(_out_json(video_id)).exists():
+                video.analysis_json = str(_out_json(video_id))
             db.expire(video, ["tracks"])
             tracks = db.scalars(select(VideoDetectionTrack).where(VideoDetectionTrack.video_id == video_id)).all()
             video.status = "done"
-            video.found_any = len(tracks) > 0
+            video.found_any = len(tracks) > 0 or video.analysis_json is not None
             video.error_message = None
             db.add(FarmEvent(event_type="video_analyzed",
-                             description=f"Видео «{video.original_name}» проанализировано: найдено коров — {len(tracks)}"))
+                             description=f"Видео «{video.original_name}» проанализировано frontier-пайплайном"))
             db.commit()
 
-            # Публикуем события CV в шину: сводка + проходы через зоны
             from ..telemetry_service import publish_event_async
 
             publish_event_async(
                 "stream:cv_events",
-                source="cv-worker",
+                source="cv-pipeline",
                 payload={
                     "video_id": video_id,
                     "video_name": video.original_name,
-                    "tracks_count": len(tracks),
-                    "zone_crossings": [
-                        {"local_label": t.local_label, "zone_crossing": t.zone_crossing,
-                         "visual_tag_confirmed": t.visual_tag_confirmed}
-                        for t in tracks if t.zone_crossing != "none"
-                    ],
+                    "analysis_json": video.analysis_json,
                 },
             )
         else:
             video.status = "error"
             video.found_any = False
             video.error_message = (stderr or "Ошибка анализа").strip().splitlines()[-1][:500]
-        db.commit()
+            db.commit()
     finally:
         db.close()
         with _analyzing_lock:
             _analyzing.discard(video_id)
 
 
-
-MAX_UPLOAD_BYTES = 500 * 1024 * 1024  # 500 МБ
+def _out_json(video_id: int) -> Path:
+    return UPLOADS_DIR / f"analysis_{video_id}.json"
 
 
 @router.post("/upload", response_model=VideoUploadedOut)
@@ -104,10 +104,6 @@ async def upload_video(file: UploadFile, db: Session = Depends(get_db)):
     with dest.open("wb") as f:
         while chunk := await file.read(1024 * 1024):
             size += len(chunk)
-            if size > MAX_UPLOAD_BYTES:
-                f.close()
-                dest.unlink(missing_ok=True)
-                raise HTTPException(status_code=413, detail="Файл слишком большой (лимит 500 МБ)")
             f.write(chunk)
     if size == 0:
         dest.unlink(missing_ok=True)
@@ -131,21 +127,6 @@ async def upload_video(file: UploadFile, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(video)
     return video
-
-
-@router.delete("/{video_id}")
-def delete_video(video_id: int, db: Session = Depends(get_db)):
-    video = db.get(Video, video_id)
-    if video is None:
-        raise HTTPException(status_code=404, detail="Видео не найдено")
-    with _analyzing_lock:
-        if video_id in _analyzing:
-            raise HTTPException(status_code=409, detail="Нельзя удалить видео во время анализа")
-    db.query(VideoDetectionTrack).filter(VideoDetectionTrack.video_id == video_id).delete()
-    db.delete(video)
-    db.commit()
-    Path(video.file_path).unlink(missing_ok=True)
-    return {"status": "deleted"}
 
 
 @router.post("/{video_id}/analyze", response_model=VideoOut)
@@ -172,7 +153,11 @@ def analyze_video(video_id: int, db: Session = Depends(get_db)):
     video.found_any = False
     db.commit()
 
-    threading.Thread(target=_run_worker, args=(video_id, str(path), BASE_DIR / "startstada.db"), daemon=True).start()
+    threading.Thread(
+        target=_run_worker,
+        args=(video_id, str(path), BASE_DIR / "startstada.db"),
+        daemon=True,
+    ).start()
     return video
 
 
@@ -187,6 +172,16 @@ def _track_to_out(track: VideoDetectionTrack) -> dict:
 @router.get("", response_model=list[VideoOut])
 def list_videos(db: Session = Depends(get_db)):
     return db.scalars(select(Video).order_by(Video.created_at.desc())).all()
+
+
+@router.get("/{video_id}/telemetry")
+def video_telemetry(video_id: int, db: Session = Depends(get_db)):
+    video = db.get(Video, video_id)
+    if video is None:
+        raise HTTPException(status_code=404, detail="Видео не найдено")
+    if not video.analysis_json or not Path(video.analysis_json).exists():
+        raise HTTPException(status_code=404, detail="Frontier-анализ ещё не запускался для этого видео")
+    return json.loads(Path(video.analysis_json).read_text())
 
 
 @router.get("/{video_id}", response_model=VideoDetailOut)
