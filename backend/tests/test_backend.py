@@ -59,14 +59,14 @@ def _make_tiny_mp4(path: Path, seconds: float = 1.0) -> Path:
 def test_seed_created_demo_data(client):
     cows = client.get("/api/cows").json()
     tags = {c["tag_number"] for c in cows}
-    assert {"#1042", "#1087", "#1103", "#1156", "#1204"} <= tags
+    assert {"#1", "#2", "#3", "#4", "#5"} <= tags
 
     devices = client.get("/api/devices").json()
     assert len(devices) == 5
     assert sum(1 for d in devices if d["device_code"].startswith("SIM-")) == 4 and any(d["device_code"] == "COOSPO-H6-01" for d in devices)
 
     dash = client.get("/api/dashboard").json()
-    assert dash["cows_total"] == 300  # 10 групп × 30 голов
+    assert dash["cows_total"] == 252  # 6 групп × 42 головы
     assert dash["devices_total"] == 5
     assert len(dash["events"]) > 0
 
@@ -81,46 +81,46 @@ def test_seed_quality_statuses():
 # ---------- Перепривязка датчика ----------
 
 def test_reassignment_keeps_history_with_old_cow(client):
-    # SIM-0004 в seed: был на #1087, перепривязан на #1156.
-    # Старые показания должны остаться у #1087.
+    # SIM-0004 в seed: был на #2, перепривязан на #4.
+    # Старые показания должны остаться у #2.
     db = SessionLocal()
-    cow_1087 = db.query(models.Cow).filter_by(tag_number="#1087").first()
-    cow_1156 = db.query(models.Cow).filter_by(tag_number="#1156").first()
+    cow_2 = db.query(models.Cow).filter_by(tag_number="#2").first()
+    cow_4 = db.query(models.Cow).filter_by(tag_number="#4").first()
     dev4 = db.query(models.Device).filter_by(device_code="SIM-0004").first()
 
-    old_readings_1087 = db.query(models.TelemetryReading).filter_by(
-        cow_id=cow_1087.id, device_id=dev4.id
+    old_readings_2 = db.query(models.TelemetryReading).filter_by(
+        cow_id=cow_2.id, device_id=dev4.id
     ).count()
-    readings_1156 = db.query(models.TelemetryReading).filter_by(
-        cow_id=cow_1156.id, device_id=dev4.id
+    readings_4 = db.query(models.TelemetryReading).filter_by(
+        cow_id=cow_4.id, device_id=dev4.id
     ).count()
     assignments = db.query(models.DeviceAssignment).filter_by(device_id=dev4.id).order_by(
         models.DeviceAssignment.assigned_at
     ).all()
     db.close()
 
-    assert old_readings_1087 > 0, "Старые измерения должны остаться в истории #1087"
-    assert readings_1156 > 0, "Новые измерения должны быть у #1156"
+    assert old_readings_2 > 0, "Старые измерения должны остаться в истории #2"
+    assert readings_4 > 0, "Новые измерения должны быть у #4"
     assert len(assignments) == 2
     assert assignments[0].unassigned_at is not None
     assert assignments[1].unassigned_at is None
 
 
 def test_assign_via_api_moves_device(client):
-    # Перепривязываем SIM-0003 на #1204 через API
+    # Перепривязываем SIM-0003 на #5 через API
     db = SessionLocal()
     dev3 = db.query(models.Device).filter_by(device_code="SIM-0003").first()
-    cow_1103 = db.query(models.Cow).filter_by(tag_number="#1103").first()
+    cow_3 = db.query(models.Cow).filter_by(tag_number="#3").first()
     readings_before = db.query(models.TelemetryReading).filter_by(
-        cow_id=cow_1103.id, device_id=dev3.id
+        cow_id=cow_3.id, device_id=dev3.id
     ).count()
     db.close()
 
-    r = client.post("/api/devices/SIM-0003/assign", json={"cow_tag": "#1204"})
+    r = client.post("/api/devices/SIM-0003/assign", json={"cow_tag": "#5"})
     assert r.status_code == 200
     body = r.json()
-    assert body["unassigned_from"]["tag_number"] == "#1103"
-    assert body["assigned_to"]["tag_number"] == "#1204"
+    assert body["unassigned_from"]["tag_number"] == "#3"
+    assert body["assigned_to"]["tag_number"] == "#5"
 
     # Новые показания после перепривязки идут корове Б, старые остаются у коровы А
     payload = TelemetryIn(
@@ -131,17 +131,17 @@ def test_assign_via_api_moves_device(client):
     db = SessionLocal()
     status, reading = accept_reading(db, payload)
     assert status == "accepted"
-    assert reading.cow_id == db.query(models.Cow).filter_by(tag_number="#1204").first().id
+    assert reading.cow_id == db.query(models.Cow).filter_by(tag_number="#5").first().id
 
-    cow_1103 = db.query(models.Cow).filter_by(tag_number="#1103").first()
+    cow_3 = db.query(models.Cow).filter_by(tag_number="#3").first()
     readings_after = db.query(models.TelemetryReading).filter_by(
-        cow_id=cow_1103.id, device_id=dev3.id
+        cow_id=cow_3.id, device_id=dev3.id
     ).count()
     db.close()
     assert readings_after == readings_before, "История прежней коровы не должна меняться"
 
     # Повторная привязка к тому же животному → 409
-    r2 = client.post("/api/devices/SIM-0003/assign", json={"cow_tag": "#1204"})
+    r2 = client.post("/api/devices/SIM-0003/assign", json={"cow_tag": "#5"})
     assert r2.status_code == 409
 
 

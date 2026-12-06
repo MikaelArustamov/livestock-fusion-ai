@@ -1,18 +1,23 @@
 @import "tailwindcss";
 
 @theme {
-  --color-panel: #F7F7F5;       /* сайдбар */
-  --color-line: #E6E6E3;        /* hairlines */
-  --color-line-soft: #F0F0ED;   /* сетка графиков */
-  --color-surface: #F9F9F8;     /* hover строк, шапки таблиц, инпуты */
-  --color-active: #EBEBE8;      /* активный пункт сайдбара */
-  --color-ink: #111312;         /* основной текст */
-  --color-sub: #5E6460;         /* вторичный текст */
-  --color-meta: #8C938E;        /* метаданные, подписи колонок */
-  --color-forest: #132A22;      /* бренд-акцент */
-  --color-ok: #16A34A;
+  --color-panel: #FFFFFF;       /* сайдбар */
+  --color-workspace: #F7F8F6;   /* фон рабочей области */
+  --color-line: #EBECE9;        /* деликатные границы */
+  --color-line-soft: #F0F1EE;   /* сетка графиков */
+  --color-surface: #F4F5F3;     /* hover строк, подложки иконок, инпуты */
+  --color-active: #E9F7DC;      /* мягкая зелёная подложка */
+  --color-ink: #141715;         /* глубокий графит (заголовки) */
+  --color-sub: #6E7370;         /* спокойный серый (описания) */
+  --color-meta: #9AA19B;        /* метаданные */
+  --color-brand: #5EC212;       /* фирменный сочный зелёный */
+  --color-brand-hover: #4FA80E;
+  --color-forest: #141715;      /* совместимость: тёмные акценты */
+  --color-ok: #5EC212;
   --color-warn: #D97706;
-  --color-crit: #DC2626;
+  --color-crit: #E11D48;
+
+  --shadow-card: 0 2px 12px rgba(20, 23, 21, 0.03);
 
   --font-sans: "Inter", -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
@@ -25,19 +30,39 @@ body {
   background: #FFFFFF;
   color: var(--color-ink);
   font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 14px;
+  line-height: 22px;
   -webkit-font-smoothing: antialiased;
 }
 
-* { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
+* { transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease; }
 
 .tabular { font-variant-numeric: tabular-nums; }
 
+/* Карточка FusionAI: белая, rounded-2xl, деликатная граница и тень */
+.card {
+  background: #FFFFFF;
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+/* Круглая подложка под иконку 44×44 */
+.icon-circle {
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  background: var(--color-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 /* Метки колонок/метрик */
 .label {
-  font-size: 11px;
-  line-height: 14px;
+  font-size: 12px;
+  line-height: 16px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--color-meta);
@@ -47,7 +72,7 @@ body {
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #D9D9D5; border: 3px solid #fff; border-radius: 6px; }
+::-webkit-scrollbar-thumb { background: #DCDED9; border: 3px solid #fff; border-radius: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 @keyframes toastIn {

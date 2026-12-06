@@ -30,7 +30,7 @@ def llm_configured() -> bool:
     return bool(get_settings().llm_api_key)
 
 
-def ask_llm(user_prompt: str, timeout: float = 15.0, history: list[dict] | None = None) -> dict | None:
+def ask_llm(user_prompt: str, timeout: float | None = None, history: list[dict] | None = None) -> dict | None:
     """Вызывает OpenAI-совместимый /chat/completions. Ретрай при сбое. None → офлайн-fallback."""
     s = get_settings()
     if not s.llm_api_key:
@@ -52,6 +52,9 @@ def ask_llm(user_prompt: str, timeout: float = 15.0, history: list[dict] | None 
     }
     headers = {"Authorization": f"Bearer {s.llm_api_key}", "Content-Type": "application/json"}
     url = f"{s.llm_base_url.rstrip('/')}/chat/completions"
+    if timeout is None:
+        # локальная Ollama генерирует медленнее облачного API
+        timeout = 90.0 if ("localhost" in url or "127.0.0.1" in url) else 15.0
 
     last_error = None
     for attempt in (1, 2):

@@ -14,27 +14,30 @@ import re
 from datetime import datetime, timedelta, timezone
 
 import httpx
+from pathlib import Path
 
 from ml_pipeline.config import get_settings
 
 log = logging.getLogger("vet_agent")
 
 AGENT_SYSTEM_PROMPT = """
-Ты — толковый помощник ветеринара на молочной ферме «СтартСтада».
-У тебя есть доступ к реальным данным фермы через инструменты.
-Правила:
-1. Отвечай на русском, коротко и по делу, как живой грамотный специалист.
-   Никаких канцелярских вступлений («Я могу предложить следующие варианты…»).
-2. Сначала главный вывод в 1-2 предложениях, затем 3-4 коротких пункта с фактами
-   (пульс, температура, поведение, вклад в надой) и конкретный совет для осмотра.
-3. Используй ТОЛЬКО цифры, полученные из инструментов. Ничего не выдумывай.
-4. НИКОГДА не упоминай названия инструментов, таблиц, полей, JSON, SQL — просто говори по сути.
-5. Выводы — это поддержка принятия решений для осмотра, а не окончательный диагноз.
-6. Если просят «возьми любую корову», «кого смотреть», «разбери кого-нибудь» — НЕ спрашивай ID:
-   сам посмотри сводку стада, выбери самую проблемную (или случайную, если просят) и сразу дай разбор.
-7. Отчёт за неделю — по блокам: Сводка за 7 дней; Биометрия (пульс, температура); Поведение
-   (лежание, хромота, кормовой стол); История алертов; План осмотра (2-4 шага с опорой на регламент).
-8. Если упоминаешь корову — пиши её номер как #1042 (с решёткой).
+Ты — живой помощник ветеринара на молочной ферме «СтартСтада».
+Видишь данные датчиков, видеоаналитики и регламентов через инструменты.
+
+СТИЛЬ: коротко, живо, по-человечески. Никаких канцеляризмов и технических терминов
+(никогда не называй функции, таблицы, поля, JSON, SQL — говори просто «данные датчиков», «видео»).
+
+СТРУКТУРА ОТВЕТА:
+1) Главный вывод — 1-2 предложения.
+2) Факты по видео и стаду — 2-4 коротких пункта, каждый с номером коровы (#12)
+   и точным таймкодом в формате ММ:СС, если речь о видео (например: «#12 в 00:07 — начало хромоты»).
+3) Что проверить при осмотре — 1-2 конкретных шага (поддержка решений, не диагноз).
+
+ПРАВИЛА:
+- Только реальные цифры из инструментов. Ничего не выдумывай.
+- Если просят «возьми любую корову», «кого смотреть» — сам выбери самую проблемную по данным.
+- Если передан контекст открытого видео — используй его метрики и таймкоды аномалий.
+- Номер коровы всегда с решёткой: #12.
 """
 
 TOOLS_SPEC = [
@@ -74,6 +77,18 @@ TOOLS_SPEC = [
                 "type": "object",
                 "properties": {"group_id": {"type": "integer"}},
                 "required": ["group_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_video_analysis_context",
+            "description": "Результаты CV-анализа текущего видео: коровы в кадре, походка (1-3), изгиб спины, BCS, жвачка, изоляция, зоны, самодиагностика камеры и точные таймкоды аномалий.",
+            "parameters": {
+                "type": "object",
+                "properties": {"video_id": {"type": "string"}},
+                "required": ["video_id"],
             },
         },
     },
@@ -352,6 +367,49 @@ def tool_find_cows(query: str | None = None, group_id: int | None = None,
         db.close()
 
 
+def tool_get_video_analysis_context(video_id: str) -> dict:
+    from backend.app.models import Video
+
+    db = _db()
+    try:
+        vid = int(video_id)
+        video = db.get(Video, vid)
+        if video is None or not video.analysis_json:
+            # последнее видео с анализом
+            last = db.query(Video).filter(Video.analysis_json.isnot(None)).order_by(Video.id.desc()).first()
+            if last is None:
+                return {"error": "нет проанализированных видео"}
+            video = last
+        data = json.loads(Path(video.analysis_json).read_text())
+        # компактная выжимка
+        cows = {}
+        for fkey in sorted(data.get("frames", {}).keys(), key=int):
+            for tr in data["frames"][fkey]:
+                c = cows.setdefault(tr["cow_id"], {
+                    "cow_id": tr["cow_id"], "gait_score": tr.get("gait_score", 1),
+                    "back_arch_deg": tr.get("back_arch_deg", 0), "bcs": tr.get("bcs"),
+                    "rumination_cpm": tr.get("rumination_cpm"), "behaviors": set(),
+                    "anomalies": [], "reid_conf": tr.get("reid_conf", 0.5),
+                })
+                c["behaviors"].add(tr.get("behavior", ""))
+                if tr.get("lameness_pct", 0) >= 20 or tr.get("gait_score", 1) >= 2:
+                    c["anomalies"].append(f"{int(fkey) / max(data['video_meta']['fps'], 1):.0f}s")
+        out_cows = []
+        for c in cows.values():
+            c["behaviors"] = sorted(c["behaviors"])
+            out_cows.append(c)
+        out_cows.sort(key=lambda c: (-c["gait_score"], -len(c["anomalies"])))
+        return {
+            "video_id": video.id,
+            "video_name": video.original_name,
+            "camera_health": data.get("camera_health"),
+            "cows": out_cows[:12],
+            "anomaly_timecodes": sorted({a for c in cows.values() for a in c["anomalies"]}),
+        }
+    finally:
+        db.close()
+
+
 TOOL_IMPL = {
     "get_cow_weekly_report_data": lambda args: tool_get_cow_weekly_report_data(args.get("cow_id", "")),
     "get_cow_alerts_history": lambda args: tool_get_cow_alerts_history(
@@ -365,6 +423,7 @@ TOOL_IMPL = {
     "find_cows": lambda args: tool_find_cows(
         args.get("query"), args.get("group_id"), args.get("symptom"), args.get("status")
     ),
+    "get_video_analysis_context": lambda args: tool_get_video_analysis_context(args.get("video_id", "")),
 }
 
 
@@ -497,9 +556,12 @@ def _llm_chat(messages: list[dict], tools: list[dict] | None = None) -> dict | N
     if not s.llm_api_key:
         return None
     headers = {"Authorization": f"Bearer {s.llm_api_key}", "Content-Type": "application/json"}
-    models = [s.llm_model, "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+    is_local = "localhost" in s.llm_base_url or "127.0.0.1" in s.llm_base_url
+    # фолбэк-модели — только для Groq; для локальной Ollama пробуем ровно одну
+    models = [s.llm_model] if is_local else [s.llm_model, "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
     seen: set[str] = set()
     models = [m for m in models if not (m in seen or seen.add(m))]
+    timeout = 90.0 if is_local else 12.0
     for model in models:
         try:
             payload: dict = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": 900}
@@ -508,7 +570,7 @@ def _llm_chat(messages: list[dict], tools: list[dict] | None = None) -> dict | N
                 payload["tool_choice"] = "auto"
             resp = httpx.post(
                 f"{s.llm_base_url.rstrip('/')}/chat/completions",
-                headers=headers, json=payload, timeout=12.0,
+                headers=headers, json=payload, timeout=timeout,
             )
             if resp.status_code == 429:
                 retry_after = float(resp.headers.get("retry-after", 3))
@@ -538,13 +600,40 @@ def run_agent(cow_id: int | None, group_id: int | None, message: str,
 
     ctx = context or {}
     ctx_bits = []
+    video_ctx_data = None
     if ctx.get("page"):
         ctx_bits.append(f"экран: {ctx['page']}")
+    if ctx.get("page") == "video" and (ctx.get("video_id") or ctx.get("video_title")):
+        t_sec = ctx.get("current_time_sec") or 0
+        mmss = f"{int(t_sec) // 60:02d}:{int(t_sec) % 60:02d}"
+        cow_part = f", выбрана корова #{ctx['selected_cow_id']}" if ctx.get("selected_cow_id") else ""
+        ctx_bits.append(f"открыто видео «{ctx['video_title']}» на момент {mmss}{cow_part}")
+        # детерминированно подтягиваем CV-контекст видео
+        try:
+            video_ctx_data = tool_get_video_analysis_context(str(ctx.get("video_id") or ""))
+            if "error" not in video_ctx_data:
+                tools_used.append("get_video_analysis_context")
+                anomaly_times = video_ctx_data.get("anomaly_timecodes", [])[:6]
+                ctx_bits.append(f"таймкоды аномалий на видео: {', '.join(anomaly_times) if anomaly_times else 'нет'}")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("video ctx: %s", exc)
     if ctx.get("cow_id"):
         ctx_bits.append(f"открыта корова #{ctx['cow_id']}")
     if ctx.get("group_id"):
         ctx_bits.append(f"открыта группа №{ctx['group_id']}")
     context_hint = ""
+    if video_ctx_data and video_ctx_data.get("cows"):
+        cow_lines = []
+        for c in video_ctx_data["cows"][:6]:
+            rum = f", жвачка {c['rumination_cpm']:.0f}/мин" if c.get("rumination_cpm") is not None else ""
+            cow_lines.append(
+                f"- {c['cow_id']}: походка {c['gait_score']}/3, изгиб спины +{c['back_arch_deg']}°, "
+                f"BCS {c.get('bcs', '—')}{rum}, поведение: {', '.join(c['behaviors'])}"
+            )
+        context_hint += (
+            "\n\n[CV-данные текущего видео]\n" + "\n".join(cow_lines) +
+            "\nИспользуй эти цифры и указывай таймкоды аномалий в формате ММ:СС."
+        )
     if ctx_bits:
         context_hint = (
             "\n\n[Контекст: ветеринар сейчас смотрит " + ", ".join(ctx_bits) +
@@ -618,6 +707,26 @@ def run_agent(cow_id: int | None, group_id: int | None, message: str,
                 f"вероятная причина — {card.get('suspected_cause', 'не выявлена')}.\n\n"
                 "План осмотра:\n" + "\n".join(f"- {s}" for s in card["checklist"][:3])
             )
+        elif video_ctx_data and video_ctx_data.get("cows"):
+            lines = [f"Смотрю видео «{video_ctx_data.get('video_name', '')}»."]
+            problem = [c for c in video_ctx_data["cows"] if c["gait_score"] >= 2 or c["anomalies"]]
+            if problem:
+                lines.append("Требуют осмотра:")
+                for c in problem[:4]:
+                    for a in c["anomalies"][:2]:
+                        mmss = f"{int(float(a)) // 60:02d}:{int(float(a)) % 60:02d}"
+                        lines.append(f"- {c['cow_id']} в {mmss} — походка {c['gait_score']}/3, BCS {c.get('bcs', '—')}")
+                    break
+                rum = [c for c in video_ctx_data["cows"] if c.get("rumination_cpm") is not None]
+                if rum:
+                    rp = ", ".join(f"{c['cow_id']} {c['rumination_cpm']:.0f}/мин" for c in rum[:3])
+                    lines.append(f"Жвачка: {rp}")
+            else:
+                lines.append("Выраженных аномалий движения не выявлено.")
+            if video_ctx_data.get("camera_health"):
+                ch = video_ctx_data["camera_health"]
+                lines.append(f"Оптика: {ch.get('exposure', '—')}, {ch.get('lens_status', '—')}.")
+            reply = "\n".join(lines)
         else:
             overview = tool_list_herd_overview(only_problematic=True, limit=5)
             lines = ["Смотрю стадо целиком."]

@@ -1,4 +1,4 @@
-"""Идемпотентное сидирование производственных групп: 10 групп × 30 коров.
+"""Идемпотентное сидирование производственных групп: 6 групп × 42 коровы = 252 головы.
 
 Вызывается при старте приложения после seed_if_empty. Безопасно запускать повторно.
 """
@@ -12,19 +12,16 @@ from .models import Cow, CowGroup, CowWeeklyMetrics
 log = logging.getLogger("seed_groups")
 
 GROUPS = [
-    # (name, plan, actual)
-    ("Группа №1 · Новотельные", 6300.0, 6365.0),
-    ("Группа №2 · Отёл", 5800.0, 5772.0),
-    ("Группа №3 · Основное стадо", 6300.0, 5820.0),  # недобор -480 л (-7.6%)
-    ("Группа №4 · Основное стадо", 6100.0, 6180.0),
-    ("Группа №5 · Средний удой", 5400.0, 5421.0),
-    ("Группа №6 · Средний удой", 5200.0, 5148.0),
-    ("Группа №7 · Первотёлки", 4800.0, 4838.0),
-    ("Группа №8 · Первотёлки", 4700.0, 4594.0),   # лёгкий недобор -2.3%
-    ("Группа №9 · Сухостой", 2600.0, 2620.0),
-    ("Группа №10 · Сухостой", 2500.0, 2437.0),    # лёгкий недобор -2.5%
+    # (name, plan, actual) — 6 групп по 42 головы, всего 252
+    ("Группа №1 · Новотельные", 8800.0, 8890.0),
+    ("Группа №2 · Отёл", 8100.0, 8070.0),
+    ("Группа №3 · Основное стадо", 8800.0, 8130.0),  # недобор -670 л (-7.6%)
+    ("Группа №4 · Средний удой", 7500.0, 7530.0),
+    ("Группа №5 · Первотёлки", 6600.0, 6410.0),      # лёгкий недобор -2.9%
+    ("Группа №6 · Сухостой", 3600.0, 3560.0),
 ]
-COWS_PER_GROUP = 30
+COWS_PER_GROUP = 42
+TOTAL_COWS = 252
 
 
 def _migrate(db) -> None:
@@ -54,26 +51,30 @@ def seed_groups(db) -> bool:
         groups.append(g)
     db.flush()
 
-    # Существующие именованные коровы закрепляем за группами:
-    # #1042, #1089, #1014 -> проблемная Группа №3; остальные именованные — по группам.
+    # Именованные коровы закрепляем за группами:
+    # #1, #6, #7 -> проблемная Группа №3; остальные именованные — по группам.
     known = {c.tag_number: c for c in db.scalars(select(Cow)).all()}
     placement = {
-        "#1042": 2, "#1089": 2, "#1014": 2,      # Группа №3 (индекс 2)
-        "#1087": 0, "#1103": 0,
-        "#1156": 1, "#1204": 1,
+        "#1": 2, "#6": 2, "#7": 2,               # Группа №3 (индекс 2)
+        "#2": 0, "#3": 0,
+        "#4": 1, "#5": 1,
     }
     counters = [0] * len(groups)
     used_tags = set()
 
+    seq = iter(range(1, TOTAL_COWS + 1))
+
     def next_tag() -> str:
-        while True:
-            n = rng.randint(1000, 2999)
+        # сквозная нумерация #1..#252
+        for n in seq:
             tag = f"#{n}"
             if tag not in used_tags and tag not in known:
                 used_tags.add(tag)
                 return tag
+        raise RuntimeError("Пул тегов исчерпан")
 
     def add_cow(tag: str, name: str, group_idx: int, group_name: str) -> Cow:
+        used_tags.add(tag)
         cow = Cow(tag_number=tag, name=name, group_name=group_name, group_id=groups[group_idx].id)
         db.add(cow)
         db.flush()
@@ -99,21 +100,21 @@ def seed_groups(db) -> bool:
     # 7-дневные метрики CV + биометрии на каждую корову
     culprits = {
         # tag: переопределения метрик (проблемная Группа №3)
-        "#1042": dict(avg_lying_hours=15.4, lameness_score=0.84, lameness_days=5,
+        "#1": dict(avg_lying_hours=15.4, lameness_score=0.84, lameness_days=5,
                       feed_visits_delta_pct=0.0, avg_temp_c=38.8, max_temp_c=39.1,
                       avg_hr_bpm=112.0, tachycardia_episodes=6, activity_delta_pct=0.0),
-        "#1089": dict(avg_lying_hours=11.5, lameness_score=0.10, lameness_days=0,
+        "#6": dict(avg_lying_hours=11.5, lameness_score=0.10, lameness_days=0,
                       feed_visits_delta_pct=-29.0, avg_temp_c=39.2, max_temp_c=39.8,
                       avg_hr_bpm=88.0, tachycardia_episodes=1, activity_delta_pct=-6.0),
-        "#1014": dict(avg_lying_hours=14.1, lameness_score=0.10, lameness_days=0,
+        "#7": dict(avg_lying_hours=14.1, lameness_score=0.10, lameness_days=0,
                       feed_visits_delta_pct=-4.0, avg_temp_c=38.7, max_temp_c=38.8,
                       avg_hr_bpm=70.0, tachycardia_episodes=0, activity_delta_pct=-24.0),
     }
     # Лёгкие отклонения для групп №2, №8, №10 (по 2 коровы с мягкими аномалиями)
     mild_by_group = {
         1: {"feed_visits_delta_pct": -18.0},
-        7: {"avg_lying_hours": 13.6},
-        9: {"max_temp_c": 39.6, "avg_temp_c": 39.0},
+        4: {"avg_lying_hours": 13.6},
+        5: {"max_temp_c": 39.6, "avg_temp_c": 39.0},
     }
 
     cows = db.scalars(select(Cow).where(Cow.group_id.isnot(None))).all()
@@ -156,6 +157,6 @@ def seed_groups(db) -> bool:
 
     db.commit()
     total = sum(counters)
-    log.info("Группы сидированы: %d групп, %d голов, проблемная Группа №3 (-7.6%%)",
+    log.info("Группы сидированы: %d групп × 42 = %d голов, проблемная Группа №3 (-7.6%%)",
              len(groups), total)
     return True

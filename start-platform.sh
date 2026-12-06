@@ -20,6 +20,21 @@ if [ ! -d frontend/node_modules ]; then
 fi
 
 # --- Redis (если установлен; без него шина уйдёт в SQLite fallback) ---
+# --- Ollama: локальная LLM для ИИ-ветеринара (онлайн-режим без внешних API) ---
+if command -v ollama >/dev/null 2>&1; then
+  if ! curl -s --max-time 2 http://localhost:11434/api/tags >/dev/null 2>&1; then
+    echo "→ Запускаю Ollama (локальная LLM)..."
+    nohup ollama serve >/tmp/ollama-serve.log 2>&1 &
+    sleep 3
+  fi
+  # прогрев модели, чтобы первый ответ агента был быстрым
+  MODEL=$(grep '^LLM_MODEL=' .env 2>/dev/null | cut -d= -f2 || true)
+  if [ -n "$MODEL" ]; then
+    curl -s --max-time 60 http://localhost:11434/api/generate \
+      -d "{\"model\":\"$MODEL\",\"prompt\":\"ok\",\"stream\":false,\"options\":{\"num_predict\":1}}" >/dev/null 2>&1 || true
+  fi
+fi
+
 if [ -x /opt/homebrew/opt/redis/bin/redis-cli ]; then
   REDIS_CLI=/opt/homebrew/opt/redis/bin/redis-cli
 elif command -v redis-cli >/dev/null 2>&1; then

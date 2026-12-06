@@ -172,7 +172,7 @@ export function GroupDetailPage({ groupId, onBack, onOpenCow }: {
             <span className="label">ИИ-Ветеринар · Анализ группы</span>
             {g.ai_summary.llm_mode && (
               <span className="text-[11px] font-medium px-1.5 py-[1px] rounded border border-line mono text-sub">
-                {g.ai_summary.llm_mode === 'groq_rag' ? 'Groq RAG' : 'Qdrant Offline'}
+                {g.ai_summary.llm_mode === 'groq_rag' ? 'ИИ · онлайн' : 'Офлайн-режим'}
               </span>
             )}
           </div>

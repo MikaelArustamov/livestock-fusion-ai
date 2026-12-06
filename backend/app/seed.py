@@ -1,6 +1,6 @@
 """Автозаполнение пустой БД демо-данными по ТЗ:
-5 коров (#1042, #1087, #1103, #1156, #1204), 5 устройств (4 виртуальных датчика
-+ BLE-пульсометр COOSPO-H6-01 на #1042),
+5 именованных коров (#1–#5, всего в стаде 252), 5 устройств (4 виртуальных датчика
++ BLE-пульсометр COOSPO-H6-01 на #1),
 48 часов реалистичных показаний со всеми состояниями качества:
 ok, zero, missing, stale, offline.
 """
@@ -14,11 +14,11 @@ from sqlalchemy.orm import Session
 from .models import Cow, Device, DeviceAssignment, FarmEvent, TelemetryReading
 
 COWS = [
-    ("#1042", "Зорька", "Дойная группа"),
-    ("#1087", "Марта", "Дойная группа"),
-    ("#1103", "Пеструшка", "Дойная группа"),
-    ("#1156", "Вьюга", "Молодое стадо"),
-    ("#1204", "Буран", "Молодое стадо"),
+    ("#1", "Зорька", "Дойная группа"),
+    ("#2", "Марта", "Дойная группа"),
+    ("#3", "Пеструшка", "Дойная группа"),
+    ("#4", "Вьюга", "Молодое стадо"),
+    ("#5", "Буран", "Молодое стадо"),
 ]
 
 DEVICES = [
@@ -50,8 +50,8 @@ def seed_if_empty(db: Session) -> bool:
     db.flush()
 
     # Привязки: 4 датчика к первым 4 коровам; пятая корова без датчика.
-    # SIM-0004 изначально на корове A (#1087), затем перепривязан на #1156 —
-    # старые показания остаются у #1087 (демо истории перепривязки).
+    # SIM-0004 изначально на корове #2, затем перепривязан на #4 —
+    # старые показания остаются у #2 (демо истории перепривязки).
     assignments = []
     for i in range(3):
         assignments.append(DeviceAssignment(device_id=devices[i].id, cow_id=cows[i].id, assigned_at=start))
@@ -74,7 +74,7 @@ def seed_if_empty(db: Session) -> bool:
         ).first()
         return row.cow_id if row else None
 
-    # Coospo H6: BLE-пульсометр, привязан к #1042 на всё окно
+    # Coospo H6: BLE-пульсометр, привязан к #1 на всё окно
     hr_device = devices[4]
     db.add(DeviceAssignment(device_id=hr_device.id, cow_id=cows[0].id, assigned_at=start))
     db.flush()
@@ -143,12 +143,12 @@ def seed_if_empty(db: Session) -> bool:
                   description="Проход Zone B → Zone A, метка не подтверждена"),
         FarmEvent(timestamp=now - timedelta(hours=3), event_type="sensor_alert",
                   cow_id=cows[1].id,
-                  description="#1087: активность 0 — проверьте датчик SIM-0002"),
+                  description="#2: активность 0 — проверьте датчик SIM-0002"),
         FarmEvent(timestamp=now - timedelta(hours=2), event_type="stream_status",
                   description="Камера коровника: потеря видеопотока, восстановление через 40 сек"),
         FarmEvent(timestamp=now - timedelta(hours=1), event_type="sensor_alert",
                   cow_id=cows[3].id,
-                  description="#1156: данные датчика SIM-0004 устарели"),
+                  description="#4: данные датчика SIM-0004 устарели"),
     ]
     db.add_all(events)
     db.commit()

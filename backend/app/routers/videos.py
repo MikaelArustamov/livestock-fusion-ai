@@ -60,8 +60,15 @@ def _run_worker(video_id: int, video_path: str, db_path: Path) -> None:
                 video.analysis_json = str(_out_json(video_id))
             db.expire(video, ["tracks"])
             tracks = db.scalars(select(VideoDetectionTrack).where(VideoDetectionTrack.video_id == video_id)).all()
+            frontier_cows = 0
+            if video.analysis_json and Path(video.analysis_json).exists():
+                try:
+                    tj = json.loads(Path(video.analysis_json).read_text())
+                    frontier_cows = tj.get("session_summary", {}).get("unique_cows", 0)
+                except (json.JSONDecodeError, OSError):
+                    pass
             video.status = "done"
-            video.found_any = len(tracks) > 0 or video.analysis_json is not None
+            video.found_any = len(tracks) > 0 or frontier_cows > 0
             video.error_message = None
             db.add(FarmEvent(event_type="video_analyzed",
                              description=f"Видео «{video.original_name}» проанализировано frontier-пайплайном"))
@@ -174,6 +181,43 @@ def list_videos(db: Session = Depends(get_db)):
     return db.scalars(select(Video).order_by(Video.created_at.desc())).all()
 
 
+def _derive_events(payload: dict) -> list[dict]:
+    """События из покадровых треков для JSON, сохранённых до появления поля events."""
+    events: list[dict] = []
+    fps = (payload.get("video_meta") or {}).get("fps") or 30
+    last_behavior: dict[int, str] = {}
+    lameness_flagged: set[str] = set()
+    for fkey in sorted(payload.get("frames") or {}, key=int):
+        t = round(int(fkey) / fps, 2)
+        for tr in payload["frames"][fkey]:
+            tid, tag = tr.get("track_id"), tr.get("cow_id", "—")
+            behavior = tr.get("behavior")
+            prev = last_behavior.get(tid)
+            if prev is not None and behavior != prev:
+                events.append({
+                    "ts": t, "cow_id": tag, "track_id": tid,
+                    "title": f"{behavior} · Re-ID {round((tr.get('reid_conf') or 0) * 100)}%",
+                    "behavior": behavior,
+                    "activity_pct": tr.get("activity_pct", 0),
+                    "lameness_pct": tr.get("lameness_pct", 0),
+                    "severity": "normal",
+                })
+            if behavior is not None:
+                last_behavior[tid] = behavior
+            gait = tr.get("gait_score") or 0
+            if gait >= 2 and tag not in lameness_flagged:
+                lameness_flagged.add(tag)
+                events.append({
+                    "ts": t, "cow_id": tag, "track_id": tid,
+                    "title": f"Аномалия движения · хромота {tr.get('lameness_pct', 0)}%",
+                    "behavior": behavior or "—",
+                    "activity_pct": tr.get("activity_pct", 0),
+                    "lameness_pct": tr.get("lameness_pct", 0),
+                    "severity": "critical",
+                })
+    return sorted(events, key=lambda e: e["ts"])
+
+
 @router.get("/{video_id}/telemetry")
 def video_telemetry(video_id: int, db: Session = Depends(get_db)):
     video = db.get(Video, video_id)
@@ -181,7 +225,27 @@ def video_telemetry(video_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Видео не найдено")
     if not video.analysis_json or not Path(video.analysis_json).exists():
         raise HTTPException(status_code=404, detail="Frontier-анализ ещё не запускался для этого видео")
-    return json.loads(Path(video.analysis_json).read_text())
+    payload = json.loads(Path(video.analysis_json).read_text())
+    if "events" not in payload:
+        payload["events"] = _derive_events(payload)
+    return payload
+
+
+@router.delete("/{video_id}")
+def delete_video(video_id: int, db: Session = Depends(get_db)):
+    video = db.get(Video, video_id)
+    if video is None:
+        raise HTTPException(status_code=404, detail="Видео не найдено")
+    with _analyzing_lock:
+        if video_id in _analyzing:
+            raise HTTPException(status_code=409, detail="Нельзя удалить видео во время анализа")
+    db.query(VideoDetectionTrack).filter(VideoDetectionTrack.video_id == video_id).delete()
+    db.delete(video)
+    db.commit()
+    Path(video.file_path).unlink(missing_ok=True)
+    if video.analysis_json:
+        Path(video.analysis_json).unlink(missing_ok=True)
+    return {"status": "deleted"}
 
 
 @router.get("/{video_id}", response_model=VideoDetailOut)

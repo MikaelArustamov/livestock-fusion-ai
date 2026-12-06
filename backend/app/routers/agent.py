@@ -1,13 +1,14 @@
 """API ИИ-агента-ветеринара: диалог с tool calling, история, очистка контекста."""
 import json
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from ..database import SessionLocal
 from ..models import AgentMessage
-from ..vet_agent import run_agent
+from ..sms_service import send_sms, vet_phone
+from ..vet_agent import build_report_card, run_agent, tool_get_cow_alerts_history
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
 
@@ -16,6 +17,10 @@ class ChatContext(BaseModel):
     page: str | None = None
     cow_id: int | None = None
     group_id: int | None = None
+    video_id: int | None = None
+    video_title: str | None = None
+    current_time_sec: float | None = None
+    selected_cow_id: str | None = None
 
 
 class ChatRequest(BaseModel):
@@ -68,8 +73,8 @@ def agent_chat(payload: ChatRequest):
     _save(key, "user", payload.message, {"mode": payload.mode})
 
     result = run_agent(
-        cow_id=payload.cow_id,
-        group_id=payload.group_id,
+        cow_id=payload.cow_id or payload.context.cow_id,
+        group_id=payload.group_id or payload.context.group_id,
         message=payload.message,
         mode=payload.mode,
         history=history,
@@ -92,6 +97,52 @@ def agent_chat(payload: ChatRequest):
         "sources": result["sources"],
         "engine": result["engine"],
     }
+
+
+_RISK_RU = {"critical": "КРИТИЧЕСКИЙ", "high": "ВЫСОКИЙ", "warning": "ВНИМАНИЕ", "normal": "НОРМА"}
+
+
+class VetSmsRequest(BaseModel):
+    cow_id: int
+    phone: str | None = Field(None, max_length=20)
+
+
+def build_sms_report(cow_id: int) -> str | None:
+    """Компактный текст SMS по больной корове из данных ИИ-агента."""
+    card = build_report_card(cow_id)
+    if card is None:
+        return None
+    hist = tool_get_cow_alerts_history(str(cow_id), days=7)
+    km = {m["label"]: m for m in card["key_metrics"]}
+    metrics = "; ".join(
+        f"{label} {km[key]['value']}" for label, key in
+        [("пульс", "Пульс (BLE)"), ("темп.", "Температура"), ("хромота", "Хромота (CV)"), ("лежание", "Лежание (CV)")]
+        if key in km
+    )
+    plan = "; ".join(f"{i + 1}) {step}" for i, step in enumerate(card["checklist"][:3]))
+    text = (
+        f"СтартСтада. Корова {card['cow_id']}, риск: {_RISK_RU.get(card['risk_level'], card['risk_level'])}. "
+        f"Причина: {card.get('suspected_cause') or 'отклонения биометрии'}. "
+        f"7 дней: {metrics}. Потери молока ~{card['estimated_milk_loss_l']} л/нед. "
+        f"План осмотра: {plan}. Алертов за 7 дн: {hist.get('total', 0)}."
+    )
+    return text
+
+
+@router.post("/vet-sms")
+def send_vet_sms(payload: VetSmsRequest):
+    text = build_sms_report(payload.cow_id)
+    if text is None:
+        raise HTTPException(status_code=404, detail="По этой корове нет данных для отчёта")
+    phone = payload.phone or vet_phone()
+    result = {"text": text, "phone": phone}
+    if not phone:
+        return {**result, "status": "no_phone"}
+    sent = send_sms(phone, text)
+    _save("global", "assistant",
+          f"Отчёт по корове отправлен ветеринару по SMS.\n\n{text}",
+          {"engine": "sms_report", "sms_status": sent["status"], "phone": phone})
+    return {**result, **sent}
 
 
 @router.get("/history")

@@ -132,7 +132,7 @@ def test_dashboard_counts_real_values(client):
     dash = client.get("/api/dashboard").json()
     cows = client.get("/api/cows").json()
     devices = client.get("/api/devices").json()
-    assert dash["cows_total"] == len(cows) == 300
+    assert dash["cows_total"] == len(cows) == 252
     assert dash["devices_total"] == len(devices) == 5
     assert dash["videos_analyzed"] >= 1  # после тестов выше есть done-ролики
     assert dash["devices_online"] == sum(1 for d in devices if d["status"] == "online")
@@ -143,7 +143,7 @@ def test_dashboard_counts_real_values(client):
 # ---------- Cow detail ----------
 
 def test_cow_detail_structure_and_timeline(client):
-    cows = client.get("/api/cows", params={"search": "#1042"}).json()
+    cows = client.get("/api/cows", params={"search": "#1"}).json()
     detail = client.get(f"/api/cows/{cows[0]['id']}").json()
     assert set(detail) >= {"id", "tag_number", "confirmed_passages", "timeline", "current_device"}
     assert len(detail["timeline"]) > 0
@@ -156,7 +156,8 @@ def test_cow_detail_structure_and_timeline(client):
 
 
 def test_cow_search(client):
-    assert len(client.get("/api/cows", params={"search": "1042"}).json()) == 1
+    hits = client.get("/api/cows", params={"search": "#1"}).json()
+    assert any(c["tag_number"] == "#1" for c in hits)
     assert len(client.get("/api/cows", params={"search": "#10"}).json()) >= 2
     assert client.get("/api/cows", params={"search": "несуществует"}).json() == []
 
@@ -222,7 +223,7 @@ def test_simulate_creates_readings(client):
 # ---------- Перепривязка: граничные случаи ----------
 
 def test_assign_unknown_device_and_cow(client):
-    assert client.post("/api/devices/NOPE-9999/assign", json={"cow_tag": "#1042"}).status_code == 404
+    assert client.post("/api/devices/NOPE-9999/assign", json={"cow_tag": "#1"}).status_code == 404
     assert client.post("/api/devices/SIM-0001/assign", json={"cow_tag": "#9999"}).status_code == 404
 
 

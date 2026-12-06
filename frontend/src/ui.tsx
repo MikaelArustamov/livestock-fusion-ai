@@ -1,6 +1,13 @@
 import { createContext, useContext } from 'react'
-import type { PageId } from './components/Shell'
 import type { ReactNode } from 'react'
+import type { PageId } from './components/Shell'
+
+export interface AgentVideoContext {
+  videoId: number
+  title: string
+  timeSec: number
+  selectedTag: string | null
+}
 
 export interface UiContextValue {
   page: PageId
@@ -8,18 +15,24 @@ export interface UiContextValue {
   groupId: number | null
   panelOpen: boolean
   setPanelOpen: (v: boolean) => void
-  /** Открыть глобальную панель на вкладке агента и сразу отправить запрос. */
+  /** Режим отображения: «Фермер» (без инженерного шума) или «Тех. CV». */
+  viewMode: 'farmer' | 'tech'
+  setViewMode: (m: 'farmer' | 'tech') => void
   openAgent: (message: string, mode: 'chat' | 'weekly_report') => void
-  /** Внешний триггер запроса (nonce + текст + режим). */
   agentSeed: { nonce: number; message: string; mode: 'chat' | 'weekly_report' } | null
-  /** Человекочитаемая строка текущего контекста. */
   contextLabel: string
-  /** Открыть карточку коровы по внутреннему ID. */
   openCow: (id: number) => void
-  /** Открыть карточку коровы по номеру тега (#1042). */
   openCowByTag: (tag: string) => void
-  /** Открыть карточку группы. */
   openGroup: (id: number) => void
+  /** Контекст открытого видео для агента. */
+  videoCtx: AgentVideoContext | null
+  setVideoCtx: (v: AgentVideoContext | null) => void
+  /** Перемотка видео из внешних элементов (таймкоды агента, таймлайн). */
+  seekReq: { sec: number; nonce: number } | null
+  requestSeek: (sec: number) => void
+  /** Выбранная на видео корова (клик по Canvas HUD). */
+  focusedCowTag: string | null
+  setFocusedCowTag: (tag: string | null) => void
 }
 
 export const UiContext = createContext<UiContextValue>({
@@ -28,19 +41,23 @@ export const UiContext = createContext<UiContextValue>({
   groupId: null,
   panelOpen: false,
   setPanelOpen: () => {},
+  viewMode: 'farmer',
+  setViewMode: () => {},
   openAgent: () => {},
   agentSeed: null,
-  contextLabel: 'Всё стадо',
+  contextLabel: 'Всё стадо (252 головы)',
   openCow: () => {},
   openCowByTag: () => {},
   openGroup: () => {},
+  videoCtx: null,
+  setVideoCtx: () => {},
+  seekReq: null,
+  requestSeek: () => {},
+  focusedCowTag: null,
+  setFocusedCowTag: () => {},
 })
 
 export const useUi = () => useContext(UiContext)
-
-export function UiBridge({ value, children }: { value: UiContextValue; children: ReactNode }) {
-  return <UiContext.Provider value={value}>{children}</UiContext.Provider>
-}
 
 export function uiContextLabel(page: string, cowId: number | null, groupId: number | null,
                                cowTag: string | null, groupName: string | null): string {
@@ -49,5 +66,9 @@ export function uiContextLabel(page: string, cowId: number | null, groupId: numb
   if (page === 'groups') return 'Группы и надои'
   if (page === 'video') return 'Видеоаналитика'
   if (page === 'devices') return 'Датчики'
-  return 'Всё стадо'
+  return 'Всё стадо (252 головы)'
+}
+
+export function UiBridge({ value, children }: { value: UiContextValue; children: ReactNode }) {
+  return <UiContext.Provider value={value}>{children}</UiContext.Provider>
 }

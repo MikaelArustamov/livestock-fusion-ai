@@ -124,6 +124,15 @@ export const agentApi = {
       body: JSON.stringify(payload),
     }),
   history: (cowId?: number) => request<AgentMessageRow[]>(`/api/agent/history${cowId ? `?cow_id=${cowId}` : ''}`),
+  vetSms: (cowId: number, phone?: string) =>
+    request<{ status: string; text: string; phone: string | null; provider?: string; detail?: string }>(
+      '/api/agent/vet-sms',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cow_id: cowId, phone: phone ?? null }),
+      },
+    ),
   clearHistory: (cowId?: number) =>
     request<{ status: string; deleted: number }>(`/api/agent/history${cowId ? `?cow_id=${cowId}` : ''}`, { method: 'DELETE' }),
 }

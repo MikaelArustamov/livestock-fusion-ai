@@ -10,6 +10,7 @@ import { DevicesPage } from './pages/Devices'
 import { GlobalAgentPanel } from './components/GlobalAgentPanel'
 import { MlProvider } from './mlProvider'
 import { api } from './api'
+import type { AgentVideoContext } from './ui'
 import { uiContextLabel } from './ui'
 import { UiBridge, type UiContextValue } from './ui'
 
@@ -23,6 +24,7 @@ export default function App() {
   const [focusGroupId, setFocusGroupId] = useState<number | null>(null)
   const [focusGroupName, setFocusGroupName] = useState<string | null>(null)
   const [panelOpen, setPanelOpen] = useState(true)
+  const [viewMode, setViewMode] = useState<'farmer' | 'tech'>('farmer')
   const [cowTagResolved, setCowTagResolved] = useState<string | null>(null)
   const [agentSeed, setAgentSeed] = useState<{ nonce: number; message: string; mode: 'chat' | 'weekly_report' } | null>(null)
 
@@ -78,18 +80,30 @@ export default function App() {
     setAgentSeed({ nonce: Date.now(), message, mode })
   }
 
+  const [videoCtxState, setVideoCtxState] = useState<AgentVideoContext | null>(null)
+  const [seekReqState, setSeekReqState] = useState<{ sec: number; nonce: number } | null>(null)
+  const [focusedCowTag, setFocusedCowTag] = useState<string | null>(null)
+
   const ui: UiContextValue = {
     page: page === 'cow' ? 'animals' : page === 'group' ? 'groups' : page,
     cowId: page === 'cow' ? focusCowId : null,
     groupId: page === 'group' ? focusGroupId : null,
     panelOpen,
     setPanelOpen,
+    viewMode,
+    setViewMode,
     openAgent,
     agentSeed,
     contextLabel,
     openCow,
     openCowByTag,
     openGroup,
+    videoCtx: videoCtxState,
+    setVideoCtx: setVideoCtxState,
+    seekReq: seekReqState,
+    requestSeek: (sec) => setSeekReqState({ sec, nonce: Date.now() }),
+    focusedCowTag,
+    setFocusedCowTag,
   }
 
   return (
@@ -99,7 +113,7 @@ export default function App() {
           <Sidebar page={ui.page} onNavigate={navigate} />
           <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
             <MobileNav page={ui.page} onNavigate={navigate} />
-            <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <main className="flex-1 min-h-0 flex flex-col overflow-hidden bg-workspace">
               {page === 'overview' && <OverviewPage onNavigate={navigate} onOpenCow={openCow} />}
               {page === 'animals' && <HerdPage onOpenCow={openCow} />}
               {page === 'cow' && focusCowId != null && (

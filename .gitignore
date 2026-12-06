@@ -1,13 +1,53 @@
+# --- Секреты и окружение ---
 .env
-.venv/
-.idea/
-__pycache__/
+.env.*
+!.env.example
 *.db
 *.sqlite
+*.sqlite3
+
+# --- Python ---
+.venv/
+.venv-*/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# --- Node / фронтенд ---
+node_modules/
+frontend/dist/
+frontend/node_modules/
+*.tsbuildinfo
+.vite/
+
+# --- ML: веса, модели, рантайм-стейт ---
+*.pt
+*.onnx
+*.joblib
+ml-pipeline/models/
+ml-pipeline/reid_registry.json
+qdrant_storage/
+qdrant_storage_reid/
+catboost_info/
+
+# --- Данные / загрузки ---
 uploads/
 test_uploads/
-qdrant_storage/
-ml-pipeline/models/*.joblib
-yolov8n.pt
-frontend/dist/
+test_uploads_extra/
+*.log
+
+# --- Скриншоты и записи (генерируются локально) ---
+screenshots/
 screencasts/
+
+# --- IDE / ОС ---
+.idea/
+.vscode/
+.DS_Store
+
+# --- Прочее ---
+*.tsbuildinfo
+backend/catboost_info/

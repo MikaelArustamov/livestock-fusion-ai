@@ -1,19 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight } from 'lucide-react'
-import { api, type Dashboard } from '../api'
+import { HeartPulse, Stethoscope, Milk, ArrowRight, Activity } from 'lucide-react'
+import { api, groupsApi, type Dashboard, type GroupShort } from '../api'
 import { fmtClock, stripMd } from '../utils'
 import type { PageId } from '../components/Shell'
-import { TopBar, StatusDot, SevTag } from '../components/Shell'
+import { TopBar, SevTag } from '../components/Shell'
 import { mlApi, type Alert } from '../mlApi'
 import { useMl } from '../mlProvider'
+import { useUi } from '../ui'
 
-type Filter = 'all' | 'critical' | 'unack'
-
-const SEV_DOT: Record<string, 'ok' | 'warn' | 'crit'> = {
-  critical: 'crit',
-  high: 'crit',
-  medium: 'warn',
-  low: 'ok',
+/** Причина простыми словами для фермера. */
+function plainReason(a: Alert): string {
+  switch (a.anomaly_type) {
+    case 'tachycardia_stress_estrus': return 'Учащённый пульс — стресс или охота'
+    case 'hyperthermia': return 'Повышенная температура тела'
+    case 'rumination_drop': return 'Слабая жвачка — проверить кормление'
+    case 'device_offline_stale': return 'Датчик давно не передаёт данные'
+    case 'sensor_fusion_zone_stall': return 'Долго стоит на месте — камера и датчик'
+    default: return stripMd(a.title)
+  }
 }
 
 function metricText(a: Alert): string {
@@ -26,11 +30,36 @@ function metricText(a: Alert): string {
   return ''
 }
 
+function plural(n: number, forms: [string, string, string]): string {
+  const m = n % 10
+  const h = n % 100
+  if (m === 1 && h !== 11) return forms[0]
+  if (m >= 2 && m <= 4 && (h < 10 || h >= 20)) return forms[1]
+  return forms[2]
+}
+
+function BigCard({ icon, title, value, hint, tone }: {
+  icon: React.ReactNode; title: string; value: string; hint: string; tone: 'green' | 'red' | 'amber'
+}) {
+  const iconColor = tone === 'red' ? 'text-crit' : tone === 'amber' ? 'text-warn' : 'text-brand'
+  return (
+    <div className="card p-6 flex items-start gap-4">
+      <span className="icon-circle">{icon && <span className={iconColor}>{icon}</span>}</span>
+      <div className="min-w-0">
+        <div className="text-[14px] text-sub">{title}</div>
+        <div className="text-[24px] font-semibold tracking-tight leading-8 mt-0.5 tabular">{value}</div>
+        <div className="text-[13px] text-meta mt-1">{hint}</div>
+      </div>
+    </div>
+  )
+}
+
 export function OverviewPage({ onNavigate, onOpenCow }: { onNavigate: (p: PageId) => void; onOpenCow: (id: number) => void }) {
   const [data, setData] = useState<Dashboard | null>(null)
   const [alerts, setAlerts] = useState<Alert[]>([])
-  const [filter, setFilter] = useState<Filter>('all')
+  const [groups, setGroups] = useState<GroupShort[]>([])
   const { alertsVersion, bumpAlerts } = useMl()
+  const { viewMode } = useUi()
 
   useEffect(() => {
     api.dashboard().then(setData).catch(() => {})
@@ -42,17 +71,32 @@ export function OverviewPage({ onNavigate, onOpenCow }: { onNavigate: (p: PageId
     mlApi.alerts().then(setAlerts).catch(() => {})
   }, [alertsVersion])
 
-  const filtered = useMemo(() => {
-    if (filter === 'critical') return alerts.filter((a) => a.severity === 'critical' || a.severity === 'high')
-    if (filter === 'unack') return alerts.filter((a) => !a.is_acknowledged)
-    return alerts
-  }, [alerts, filter])
+  useEffect(() => {
+    groupsApi.list().then(setGroups).catch(() => {})
+  }, [])
 
-  const needAttention = alerts.filter((a) => !a.is_acknowledged && (a.severity === 'high' || a.severity === 'critical'))
-  const criticalCount = alerts.filter((a) => !a.is_acknowledged && a.severity === 'critical').length
-  const healthy = data && data.cows_total > 0
-    ? Math.max(0, Math.round(((data.cows_total - needAttention.length) / data.cows_total) * 1000) / 10)
-    : null
+  // Одна строка на корову: самый свежий необработанный алерт
+  const needAttention = useMemo(() => {
+    const seen = new Map<number, Alert>()
+    for (const a of alerts) {
+      if (a.is_acknowledged || !a.cow_id) continue
+      if (!seen.has(a.cow_id)) seen.set(a.cow_id, a)
+    }
+    return [...seen.values()].sort((a, b) => {
+      const rank = (s: string) => (s === 'critical' || s === 'high' ? 0 : s === 'medium' ? 1 : 2)
+      return rank(a.severity) - rank(b.severity)
+    })
+  }, [alerts])
+
+  const criticalCount = needAttention.filter((a) => a.severity === 'critical' || a.severity === 'high').length
+  const healthyCount = data ? Math.max(0, data.cows_total - needAttention.length) : null
+
+  const milk = useMemo(() => {
+    if (!groups.length) return null
+    const plan = groups.reduce((s, g) => s + g.weekly_plan_liters, 0)
+    const actual = groups.reduce((s, g) => s + g.weekly_actual_liters, 0)
+    return { plan, actual, pct: plan > 0 ? Math.round((actual / plan) * 100) : 0 }
+  }, [groups])
 
   const ack = async (a: Alert) => {
     if (a.id) await mlApi.ack(a.id).catch(() => {})
@@ -61,104 +105,119 @@ export function OverviewPage({ onNavigate, onOpenCow }: { onNavigate: (p: PageId
 
   return (
     <div className="flex flex-col h-full">
-      <TopBar title="Обзор" subtitle="Живые алерты и состояние стада — раздел только для просмотра">
-        <span className="mono text-[12px] text-meta">SSE-поток активен</span>
-        <span className="w-1.5 h-1.5 rounded-full bg-ok" />
-      </TopBar>
+      <TopBar title="Обзор фермы" subtitle="Состояние стада простыми словами" />
 
-      {/* KPI-полоса: h-16, border-b, divide-x */}
-      <div className="h-16 shrink-0 border-b border-line grid grid-cols-4 divide-x divide-line">
-        <div className="px-4 py-2.5">
-          <div className="label">Всего в стаде</div>
-          <div className="text-[20px] font-semibold tabular leading-6">{data?.cows_total ?? '—'}</div>
-        </div>
-        <div className="px-4 py-2.5">
-          <div className="label">В норме</div>
-          <div className="text-[20px] font-semibold tabular leading-6">
-            {healthy != null ? `${healthy}%` : '—'}
+      <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className="p-6 flex flex-col gap-5 max-w-[1200px]">
+          {/* 3 крупные карточки */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <BigCard
+              icon={<HeartPulse size={20} strokeWidth={1.8} />}
+              title="Здоровье стада"
+              tone="green"
+              value={data && healthyCount != null ? `${healthyCount} из ${data.cows_total}` : '—'}
+              hint="голов в норме"
+            />
+            <BigCard
+              icon={<Stethoscope size={20} strokeWidth={1.8} />}
+              title="Требуют осмотра"
+              tone={criticalCount > 0 ? 'red' : needAttention.length > 0 ? 'amber' : 'green'}
+              value={`${needAttention.length} ${plural(needAttention.length, ['корова', 'коровы', 'коров'])}`}
+              hint={criticalCount > 0 ? `${criticalCount} — срочно сегодня` : 'срочных случаев нет'}
+            />
+            <BigCard
+              icon={<Milk size={20} strokeWidth={1.8} />}
+              title="Надой за неделю"
+              tone={milk && milk.pct < 90 ? 'amber' : 'green'}
+              value={milk ? `${milk.actual.toLocaleString('ru-RU')} л` : '—'}
+              hint={milk ? `${milk.pct}% от плана · по ${groups.length} группам` : 'сводка по группам'}
+            />
           </div>
-        </div>
-        <div className="px-4 py-2.5">
-          <div className="label">Требуют осмотра</div>
-          <div className="text-[20px] font-semibold tabular leading-6 flex items-center gap-2">
-            {needAttention.length > 0 && <StatusDot level={criticalCount > 0 ? 'crit' : 'warn'} />}
-            {needAttention.length}
-            <span className="text-[12px] font-normal text-meta">
-              {criticalCount > 0 ? `${criticalCount} критических` : 'критических нет'}
-            </span>
-          </div>
-        </div>
-        <div className="px-4 py-2.5">
-          <div className="label">Датчики (BLE + CV)</div>
-          <div className="text-[20px] font-semibold tabular leading-6">
-            {data ? `${data.devices_online} / ${data.devices_total}` : '—'}
-            <span className="text-[12px] font-normal text-meta ml-2">онлайн</span>
-          </div>
-        </div>
-      </div>
 
-      {/* Очередь алертов: заголовок h-11 bg-surface */}
-      <div className="h-11 shrink-0 border-b border-line bg-surface flex items-center px-4 gap-4">
-        <span className="label">Очередь алертов</span>
-        <div className="flex items-center gap-1">
-          {([['all', 'Все'], ['critical', 'Критические'], ['unack', 'Необработанные']] as [Filter, string][]).map(
-            ([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setFilter(id)}
-                className={
-                  'h-6 px-2 rounded text-[12px] font-medium ' +
-                  (filter === id ? 'bg-active text-ink' : 'text-sub hover:text-ink')
-                }
-              >
-                {label}
-              </button>
-            ),
+          {/* Кого осмотреть в первую очередь */}
+          <div className="card overflow-hidden">
+            <div className="px-6 pt-5 pb-4 flex items-center justify-between">
+              <h2 className="text-[17px] font-semibold">Кого осмотреть в первую очередь</h2>
+              <span className="text-[13px] text-meta">{needAttention.length} в очереди</span>
+            </div>
+            {needAttention.length === 0 && (
+              <div className="px-6 pb-6 text-[14px] text-sub">
+                Все коровы в порядке — срочных осмотров не требуется.
+              </div>
+            )}
+            <div className="flex flex-col">
+              {needAttention.slice(0, 8).map((a) => {
+                const sev = a.severity === 'critical' || a.severity === 'high' ? 'crit' : a.severity === 'medium' ? 'warn' : 'ok'
+                return (
+                  <div key={a.id} className="px-6 py-4 border-t border-line flex items-center gap-4 flex-wrap">
+                    <span className="icon-circle">
+                      <Activity size={20} strokeWidth={1.8}
+                        className={sev === 'crit' ? 'text-crit' : sev === 'warn' ? 'text-warn' : 'text-brand'} />
+                    </span>
+                    <div className="min-w-[180px] flex-1">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <span className="text-[15px] font-semibold">Корова #{a.cow_id}</span>
+                        {viewMode === 'tech' && <SevTag severity={a.severity} />}
+                        {viewMode === 'tech' && metricText(a) && (
+                          <span className="mono text-[12px] text-meta">{metricText(a)}</span>
+                        )}
+                      </div>
+                      <div className="text-[14px] text-sub leading-relaxed mt-0.5">{plainReason(a)}</div>
+                    </div>
+                    <span className="text-[12.5px] text-meta shrink-0 hidden sm:block">{fmtClock(a.created_at)}</span>
+                    {a.id != null && !a.is_acknowledged && (
+                      <button
+                        onClick={() => ack(a)}
+                        className="h-9 px-4 text-[13px] font-medium rounded-full border border-line hover:bg-surface shrink-0"
+                      >
+                        В работу
+                      </button>
+                    )}
+                    {a.cow_id && (
+                      <button
+                        onClick={() => onOpenCow(a.cow_id!)}
+                        className="h-9 px-5 text-[13px] font-medium rounded-full bg-brand text-white hover:bg-brand-hover inline-flex items-center gap-1.5 shrink-0"
+                      >
+                        Открыть <ArrowRight size={14} strokeWidth={1.8} />
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Надой по группам */}
+          {groups.length > 0 && (
+            <div className="card overflow-hidden">
+              <div className="px-6 pt-5 pb-4">
+                <h2 className="text-[17px] font-semibold">Надой по группам</h2>
+              </div>
+              <div className="flex flex-col">
+                {groups.map((g) => (
+                  <button
+                    key={g.id}
+                    onClick={() => onNavigate('groups')}
+                    className="px-6 py-3.5 border-t border-line flex items-center gap-4 text-left hover:bg-surface"
+                  >
+                    <span className="text-[14.5px] font-medium flex-1 min-w-0 truncate">{g.name}</span>
+                    <span className="text-[13.5px] text-sub tabular shrink-0">
+                      {g.weekly_actual_liters.toLocaleString('ru-RU')} из {g.weekly_plan_liters.toLocaleString('ru-RU')} л
+                    </span>
+                    <span className={
+                      'text-[12px] font-medium px-2.5 py-[3px] rounded-full shrink-0 ' +
+                      (g.status === 'critical' ? 'bg-[#FFF1F3] text-crit'
+                        : g.status === 'warning' ? 'bg-[#FFFBEB] text-warn'
+                        : 'bg-active text-[#3E8E0B]')
+                    }>
+                      {g.status === 'critical' ? 'Недобор' : g.status === 'warning' ? 'Внимание' : 'В норме'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
         </div>
-        <span className="ml-auto mono text-[11px] text-meta tabular">{filtered.length} записей</span>
-      </div>
-
-      {/* Строки алертов: h-12, border-b */}
-      <div className="flex-1 overflow-y-auto">
-        {filtered.length === 0 && (
-          <div className="px-4 py-6 text-[13px] text-meta">Аномалий не зафиксировано. Стадо в пределах нормы.</div>
-        )}
-        {filtered.map((a) => (
-          <div
-            key={a.id}
-            onClick={() => a.cow_id && onOpenCow(a.cow_id)}
-            className="h-12 border-b border-line px-4 flex items-center gap-3 hover:bg-surface cursor-pointer"
-          >
-            <StatusDot level={SEV_DOT[a.severity] ?? 'ok'} />
-            <span className="mono text-[13px] font-medium w-14 shrink-0">{a.cow_id ? `#${a.cow_id}` : '—'}</span>
-            <SevTag severity={a.severity} />
-            <span className="mono text-[12.5px] text-sub w-24 shrink-0 truncate">{metricText(a)}</span>
-            <span className="text-[13px] text-ink flex-1 min-w-0 truncate">{stripMd(a.title)}</span>
-            <span className="mono text-[12px] text-meta shrink-0">{fmtClock(a.created_at)}</span>
-            {!a.is_acknowledged && a.id != null && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  ack(a)
-                }}
-                className="h-7 px-2 text-[12px] font-medium rounded-md border border-line hover:bg-surface shrink-0"
-              >
-                В работу
-              </button>
-            )}
-            <ArrowRight size={13} strokeWidth={1.6} className="text-meta shrink-0" />
-          </div>
-        ))}
-      </div>
-
-      <div className="h-9 shrink-0 border-t border-line px-4 flex items-center">
-        <button
-          onClick={() => onNavigate('video')}
-          className="h-7 px-2 text-[12px] font-medium rounded-md text-sub hover:bg-surface hover:text-ink inline-flex items-center gap-1"
-        >
-          Видеоаналитика <ArrowRight size={12} strokeWidth={1.6} />
-        </button>
       </div>
     </div>
   )

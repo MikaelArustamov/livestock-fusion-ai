@@ -14,7 +14,7 @@ type OpResult = { ok: boolean; text: string }
 
 export function DevicesPage() {
   const [devices, setDevices] = useState<Device[]>([])
-  const [cowTag, setCowTag] = useState('#1204')
+  const [cowTag, setCowTag] = useState('#5')
   const [simResult, setSimResult] = useState<OpResult | null>(null)
   const [busy, setBusy] = useState(false)
 
