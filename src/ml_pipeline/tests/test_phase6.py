@@ -140,16 +140,16 @@ def _db_factory():
 import time  # noqa: E402
 
 
-def test_seed_has_coospo_device_on_cow_1042(client):
+def test_seed_has_coospo_device_on_cow_1(client):
     devices = client.get("/api/devices").json()
     coospo = [d for d in devices if d["device_code"] == "COOSPO-H6-01"]
     assert len(coospo) == 1
-    assert coospo[0]["current_cow"]["tag_number"] == "#1042"
+    assert coospo[0]["current_cow"]["tag_number"] == "#1"
     assert coospo[0]["model_name"] == "Coospo H6 (BLE пульсометр)"
 
 
-def test_cow_1042_has_heart_rate_history(client):
-    cows = client.get("/api/cows", params={"search": "1042"}).json()
+def test_cow_1_has_heart_rate_history(client):
+    cows = client.get("/api/cows", params={"search": "#1"}).json()
     detail = client.get(f"/api/cows/{cows[0]['id']}").json()
     hr = [p for p in detail["timeline"] if p["metric_type"] == "heart_rate"]
     assert len(hr) >= 48, f"ожидалась история пульса, найдено {len(hr)}"

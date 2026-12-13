@@ -21,7 +21,7 @@ from qdrant_client.models import Distance, FieldCondition, Filter, MatchValue, P
 
 log = logging.getLogger("vector_store")
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 QDRANT_PATH = PROJECT_ROOT / "qdrant_storage"
 KB_DIR = Path(__file__).resolve().parent / "knowledge_base"
 

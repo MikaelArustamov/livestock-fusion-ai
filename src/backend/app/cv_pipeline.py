@@ -20,7 +20,7 @@ log = logging.getLogger("cv_pipeline")
 MASK_POINTS = 28
 REID_DIM_FALLBACK = 192
 REID_MATCH_THRESHOLD = 0.72
-REGISTRY_PATH = Path(__file__).resolve().parent.parent.parent / "ml-pipeline" / "reid_registry.json"
+REGISTRY_PATH = Path(__file__).resolve().parent.parent.parent / "ml_pipeline" / "reid_registry.json"
 TAG_POOL = [f"#{i}" for i in range(1, 253)]  # стадо 252 головы: сквозные номера #1..#252
 
 # ROI-зоны по вертикали кадра (упрощённая калибровка секции)

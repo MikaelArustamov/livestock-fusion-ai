@@ -70,18 +70,19 @@ cleanup() {
 trap cleanup INT TERM
 
 echo "→ Backend:  http://localhost:8000"
-.venv/bin/uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 &
+.venv/bin/uvicorn --app-dir src backend.app.main:app --host 127.0.0.1 --port 8000 &
 PIDS+=($!)
 sleep 2
 
 echo "→ ML-воркеры (anomaly / rag / dispatcher)"
-.venv/bin/python ml-pipeline/anomaly_worker.py &
+export PYTHONPATH="$PWD/src"
+.venv/bin/python src/ml_pipeline/anomaly_worker.py &
 PIDS+=($!)
 sleep 1
-.venv/bin/python ml-pipeline/rag_worker.py &
+.venv/bin/python src/ml_pipeline/rag_worker.py &
 PIDS+=($!)
 sleep 1
-.venv/bin/python ml-pipeline/alert_dispatcher.py &
+.venv/bin/python src/ml_pipeline/alert_dispatcher.py &
 PIDS+=($!)
 
 sleep 1

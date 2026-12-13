@@ -2,7 +2,9 @@ version: "3.9"
 
 services:
   startstada:
-    build: .
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
     container_name: startstada
     ports:
       - "8500:8000"

@@ -38,4 +38,5 @@ line-length = 120
 target-version = "py311"
 
 [tool.pytest.ini_options]
-testpaths = ["backend/tests", "ml-pipeline/tests"]
+testpaths = ["src/backend/tests", "src/ml_pipeline/tests"]
+pythonpath = ["src"]

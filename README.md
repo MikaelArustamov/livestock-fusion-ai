@@ -1,107 +1,187 @@
-# СтартСтада — веб-платформа компьютерного зрения и ИИ-ветеринарии для фермы
+# СтартСтада — платформа компьютерного зрения и ИИ-ветеринарии для молочной фермы
 
-MVP кейс-чемпионата: загрузка видео с коровами → анализ YOLOv8n + ByteTrack → рамки и события в плеере,
-обзор фермы, карточки животных с показаниями датчиков. Поверх — **распределённый ML-пайплайн**:
-Redis Streams, Sensor Fusion (видео + BLE-пульсометр Coospo H6), гибридный детектор аномалий
-(Z-score + IsolationForest), векторная база знаний на Qdrant, RAG ИИ-ветеринар на Groq (офлайн-fallback),
-алерты в браузер по SSE в реальном времени.
+[![CI/CD](https://github.com/MikaelArustamov/livestock-fusion-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/MikaelArustamov/livestock-fusion-ai/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org)
+[![React](https://img.shields.io/badge/react-18-61DAFB?logo=react&logoColor=white)](https://react.dev)
+[![YOLO](https://img.shields.io/badge/CV-YOLO11s--seg%20%2B%20BoT--SORT-00FFFF?logo=yolo)](https://docs.ultralytics.com)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+**СтартСтада** — комплексная система мониторинга молочного стада: видеоаналитика поведения коров в загоне,
+раннее выявление хромоты, дистанционная оценка упитанности, распределённый ML-пайплайн аномалий
+и сквозной ИИ-ветеринар с базой знаний. Интерфейс — в двух режимах: понятный «фермерский»
+и «Тех. CV» с полной телеметрией пайплайна для демонстрации.
+
+Демо-стадо: **252 коровы**, 6 групп по 42 головы, видео с камер в загоне.
+
+---
+
+## Возможности
+
+- **Видеоаналитика (frontier CV).** Сегментация экземпляров **YOLO11s-seg**, трекинг **BoT-SORT** с
+  фермерским конфигом (`botsort_farm.yaml`), каскадная стабилизация ID: наследование трека, coast 0.5 c,
+  внешний вид Re-ID (Qdrant) с 6-го кадра трека. Интерполяция bbox между кадрами, Canvas HUD в двух режимах.
+- **Скоринг хромоты.** Локомоционный анализ только по эпизодам ходьбы (≥ 1.2 c): вертикальный боб головы
+  с детрендом + прогиб линии хребта, относительный z-score внутри ролика. События поведения с гистерезисом
+  0.7 c и дебаунсом сегментов ≥ 2 c — без «мусорных» переключений.
+- **Мониторинг здоровья.** Гибридный детектор аномалий (Z-score + IsolationForest) по телеметрии
+  (пульс, активность, жвачка, температура) с cooldown и эскалацией.
+- **ИИ-ветеринар (RAG).** Qdrant: векторизация протоколов ветеринарии + память инцидентов животных.
+  LLM по умолчанию — **локальная Ollama** (llama3.1:8b, tool calling), без внешних API и VPN;
+  легко переключается на любой OpenAI-совместимый провайдер. Офлайн-fallback на Qdrant-протоколы.
+- **Отчёт ветеринару по SMS.** Агент собирает сводку по проблемной корове и отправляет SMS
+  (SMS Aero / SMSC); без ключей — готовый текст со ссылкой `sms:`.
+- **Алерты в реальном времени.** Redis Streams (fallback — SQLite) → SSE-тосты в браузере.
+- **Телеметрия.** Виртуальные датчики с демо-сценариями (тахикардия, потеря связи, устаревшие данные)
+  для проверки всей цепочки без железа.
+
+## Технологический стек
+
+| Слой | Технологии |
+|---|---|
+| Бэкенд | Python 3.11+, FastAPI, SQLAlchemy 2, SQLite, SSE |
+| Компьютерное зрение | YOLO11s-seg (Ultralytics), BoT-SORT, OpenCV, Re-ID эмбеддинги + Qdrant |
+| ML-пайплайн | scikit-learn (IsolationForest), Qdrant + fastembed, Redis Streams |
+| LLM | Ollama (локально) / любой OpenAI-совместимый API; RAG с tool calling |
+| Фронтенд | React 18, TypeScript, Vite, Tailwind CSS, Recharts, Canvas HUD |
+| Инфра | Docker, GitHub Actions (CI → образ в GHCR → деплой на VPS), uv |
+
+## Архитектура
+
+```
+[Камеры в загоне / загруженное MP4]
+        │
+        ▼
+┌─ src/backend (FastAPI :8000) ────────────────────────────────────────────┐
+│  src/backend/app/cv_pipeline.py                                          │
+│    YOLO11s-seg → BoT-SORT (botsort_farm.yaml) → Re-ID (Qdrant)           │
+│    → скоринг хромоты/упитанности → события поведения → SQLite            │
+│  роутеры: videos · farm · groups · devices · telemetry · alerts · agent  │
+└───┬──────────────────────────────────────────────────────────▲───────────┘
+    │ stream:iot_telemetry / video events              SSE /api/alerts/stream
+    ▼                                                            │
+┌─ src/ml_pipeline (воркеры) ────────────────────────────────────┤
+│  anomaly_worker.py   Sensor aggregation + Z-score + IsolationForest      │
+│  rag_worker.py       Qdrant (протоколы + память коров) → LLM → алерты    │
+│  alert_dispatcher.py SQLite (Alert) + SSE broadcast ─────────┘
+└───────────────────────────────────────────────────────────────────────────
+[ИИ-ветеринар: чат + отчёт по корове → SMS-шлюз (SMS Aero / SMSC)]
+```
+
+Шина событий — **Redis Streams**, при недоступности Redis — автоматический fallback на SQLite.
+
+## Метрики модели
+
+**Backbone — YOLO11s-seg (COCO, официальные значения Ultralytics):**
+
+| Метрика | Значение |
+|---|---|
+| Box mAP50-95 | 42.4 |
+| Mask mAP50-95 | 34.9 |
+| Параметры | 9.4 M |
+
+**Измерено на демо-роликах (Apple Silicon, MPS; скрипт `scripts/bench_cv.py`, 300 кадров):**
+
+| Видео | Детекция+трекинг, FPS | Коров в кадре (медиана) | Уникальных ID | Средняя длина трека |
+|---|---|---|---|---|
+| `01_barn_feeding.mp4` (кормораздатчик) | 66.1 | 11 | 14 | 224 / 300 кадров (75%) |
+| `05_rotary_parlor.mp4` (доильная карусель) | 63.6 | 8 | 9 | 261 / 300 кадров (87%) |
+
+Заметка: единичные смены ID на входе/выходе коров из кадра — ожидаемое поведение;
+внутри непрерывного присутствия трек стабилен за счёт coast + Re-ID.
 
 ## Быстрый старт (macOS / Linux)
+
+Требования: `uv`, Node.js 20+, (опционально) `ollama` и `redis` — без них платформа
+работает на SQLite-fallback и офлайн-режиме LLM.
 
 ```bash
 ./start-platform.sh
 ```
 
-Скрипт одной командой поднимает: Redis (если установлен), FastAPI (:8000),
-3 ML-воркера (anomaly / rag / dispatcher), Vite (:5173). Остановка — Ctrl+C.
+Скрипт поднимает всё одной командой: Ollama (если установлена) → Redis (если установлен) →
+FastAPI (:8000) → ML-воркеры (anomaly / rag / dispatcher) → Vite (:5173). Остановка — Ctrl+C.
 
-- **Платформа:** http://localhost:5173
-- Swagger API: http://localhost:8000/docs
+| Сервис | Адрес |
+|---|---|
+| Веб-платформа | http://localhost:5173 |
+| Swagger API | http://localhost:8000/docs |
+| Ollama (локальная LLM) | http://localhost:11434 |
 
-## ИИ-ветеринар (Groq + Qdrant, работает и без ключа)
+### Конфигурация
 
-1. Скопируйте `.env.example` → `.env` и вставьте ключ Groq (`gsk_...`, консоль: console.groq.com):
+Скопируйте `.env.example` → `.env`. Ключевые переменные:
 
-   ```
-   LLM_API_KEY=gsk_...
-   LLM_MODEL=qwen/qwen3.8-27b
-   ```
+| Переменная | По умолчанию | Назначение |
+|---|---|---|
+| `DEMO_MODE` | `true` | `true` — короткие окна 10–15 c для демо; `false` — промышленные 30–60 мин |
+| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | Ollama local | Любой OpenAI-совместимый провайдер (Groq, DeepSeek, SambaNova, Yandex GPT) |
+| `REDIS_URL` | `redis://127.0.0.1:6379/0` | Шина событий; без Redis — SQLite fallback |
+| `SMS_PROVIDER` | пусто | `smsaero` или `smsc` для SMS-отчётов ветеринару |
+| `VET_PHONE` | пусто | Телефон ветеринара |
 
-2. Без ключа всё работает: ассистент и алерты формируются офлайн из Qdrant-протоколов
-   (`llm_mode=offline_qdrant`), с ключом — полноценный RAG (`groq_rag`).
-3. Векторная база создаётся автоматически в `qdrant_storage/` при старте rag-воркера.
+## API (основное)
 
-## Пульсометр Coospo H6 (опционально, в отдельной вкладке)
+| Метод | Эндпоинт | Описание |
+|---|---|---|
+| GET | `/api/dashboard` | Сводка фермы: здоровье стада, осмотры, надой |
+| GET | `/api/cows`, `/api/cows/{id}` | Список / карточка коровы (таймлайн телеметрии) |
+| GET | `/api/groups`, `/api/groups/{id}` | Группы стада, атрибуция надоя |
+| POST | `/api/videos/upload`, `/api/videos/{id}/analyze` | Загрузка видео и запуск CV-анализа (фоновый подпроцесс) |
+| GET | `/api/videos/{id}`, `/api/videos/{id}/telemetry` | Результаты CV: треки, события, скоринг |
+| GET | `/api/videos/{id}/history` | Таймлайн поведения по ролику |
+| GET | `/api/alerts/stream` | SSE-поток алертов в реальном времени |
+| POST | `/api/agent/chat`, `/api/agent/assistant/ask` | Диалог с ИИ-ветеринаром (RAG + tool calling) |
+| POST | `/api/agent/vet-sms` | Собрать отчёт по корове и отправить ветеринару по SMS |
+| POST | `/api/telemetry/simulate/{scenario}` | Демо-сценарии телеметрии |
 
-```bash
-uv run python iot-bridge/coospo_ble_bridge.py --scan    # найти ремень (надеть, смочить электроды)
-uv run python iot-bridge/coospo_ble_bridge.py           # подключиться и слать пульс в платформу
-```
+Полная схема — в Swagger: http://localhost:8000/docs
 
-Без ремня вся цепочка проверяется кнопками «Симуляция сценариев» на экране «Устройства»
-(тахикардия 122 bpm → алерт в браузере за 3–8 сек).
-
-## Обучение модели
-
-```bash
-# 1. Датасет YOLO (10–15 роликов фермы, класс 0 = cow, пустые кадры — пустые .txt)
-#    dataset/images/{train,val}, dataset/labels/{train,val}, dataset/data.yaml
-python cv-worker/train.py --data dataset/data.yaml --epochs 50
-
-# 2. Сравнение до/после на контрольной записи смены
-python cv-worker/evaluate.py --data dataset/data.yaml \
-    --tuned runs/detect/startstada-finetune/weights/best.pt \
-    --control-video demo-videos/ferma_test.mp4 --expected-cows 4
-```
-
-Базовый инференс: `python cv-worker/inference.py --video demo-videos/korovnik_demo.mp4 --db startstada.db --video-id 1` (устройство выбирается автоматически: `mps` → `cuda` → `cpu`).
-
-## Тесты
+## Тесты и качество
 
 ```bash
-uv run pytest -q                          # 60 тестов: backend, детектор, шина, Qdrant RAG
-cd frontend && npm run build              # типы + сборка фронтенда
-uv run python backend/tests/e2e_acceptance.py   # E2E в браузере (платформа должна работать)
+uv run pytest -q                              # 60 тестов: backend, детектор, шина, Qdrant RAG
+cd frontend && npm run build                  # типы TypeScript + production-сборка
+uv run python scripts/bench_cv.py \           # бенчмарк CV: FPS + стабильность треков
+    --video demo-videos/01_barn_feeding.mp4 --max-frames 300
 ```
 
 ## Docker
 
 ```bash
-docker compose up --build   # платформа на http://localhost:8000 (фронт из dist отдаёт FastAPI)
+docker compose -f infra/docker-compose.yml up --build   # http://localhost:8500
 ```
 
-## Архитектура ML-пайплайна
+Образ собирается из `infra/Dockerfile` (backend + фронт из `dist` отдаёт FastAPI).
+
+## Структура репозитория
 
 ```
-[Coospo H6 (BLE)] ──► iot-bridge/coospo_ble_bridge.py ──► FastAPI (/api/telemetry) ──┐
-                                                                                     ▼
-[MP4 / Камера] ──► cv-worker (YOLOv8n + ByteTrack) ─────────────────────► [Redis Streams]
-                                                                                     │
-                       ┌─────────────────────────────────────────────────────────────┘
-                       ▼
-        [ml-pipeline/anomaly_worker.py]
-        (Sensor Fusion + Z-score + IsolationForest + Cooldown)
-                       │  stream:anomalies (только при отклонении!)
-                       ▼
-        [ml-pipeline/rag_worker.py]
-        (Qdrant: vet_protocols + cow_memory ──► Groq/qwen JSON, офлайн-fallback)
-                       │  stream:alerts
-                       ▼
-        [ml-pipeline/alert_dispatcher.py]
-        ├──► SQLite (таблица Alert)
-        └──► FastAPI SSE (/api/alerts/stream) ──► UI-тост + карточка коровы
+src/
+├── backend/            FastAPI + SQLAlchemy + SQLite: CV-пайплайн, роутеры, SSE, SMS, тесты
+│   └── app/
+│       ├── cv_pipeline.py      YOLO11s-seg + BoT-SORT + Re-ID + скоринг хромоты
+│       ├── vet_agent.py        ИИ-ветеринар: RAG + tool calling + сборка отчётов
+│       ├── sms_service.py      SMS Aero / SMSC
+│       ├── botsort_farm.yaml   конфиг трекера под загон
+│       └── routers/            videos · farm · groups · devices · telemetry · alerts · agent
+├── ml_pipeline/        anomaly_worker (Z-score + IsolationForest), rag_worker (Qdrant + LLM),
+│                       alert_dispatcher, event_bus (Redis Streams + SQLite fallback), knowledge_base/
+├── cv_worker/          inference.py · train.py · evaluate.py (mAP50 / Precision / Recall, JSON-отчёт)
+frontend/               React + TS + Vite + Tailwind, Canvas HUD, режимы «Фермер / Тех. CV»
+infra/                  Dockerfile + docker-compose.yml
+scripts/                bench_cv.py · make_screencasts.py
+demo-videos/            4 загонных ролика (H.264) — Mixkit (free license)
+.github/workflows/      CI: pytest → сборка фронта → образ в GHCR → деплой на VPS
 ```
 
-## Структура
+## Демо-данные
 
-```
-backend/    FastAPI + SQLAlchemy + SQLite (startstada.db), SSE, алерты, симуляция сценариев
-cv-worker/  YOLOv8n + ByteTrack: inference.py, train.py, evaluate.py
-ml-pipeline/  event_bus (Redis Streams + SQLite fallback), detector (Z-score + IsolationForest),
-              vector_store (Qdrant + fastembed), rag_worker, alert_dispatcher, knowledge_base/
-iot-bridge/ coospo_ble_bridge.py — BLE-мост пульсометра
-frontend/   React + TypeScript + Vite + Tailwind, Recharts, Lucide, SSE-тосты
-demo-videos/ korovnik_demo.mp4, ferma_test.mp4, empty_no_cows.mp4 (H.264)
-```
+Демо-видео: Mixkit (free license). Сид базы: 252 коровы (теги #1–#252), 6 групп × 42 головы,
+именованные животные, история телеметрии с реалистичными пропусками и потерями связи —
+для проверки детектора аномалий на «грязных» данных.
 
-Демо-видео: Wikimedia Commons (© EU 2023 / Lukasz Kobus, CC BY 4.0; USDA FPAC — public domain).
+## Ограничения прототипа
+
+- CV-модель — COCO-pretrained (класс `cow`), дообучение на фермерском датасете — через `src/cv_worker/train.py`.
+- Телеметрия — виртуальные датчики (демо-режим), без подключения реального железа.
+- LLM по умолчанию локальная (8B); для боевых ответов рекомендуется qwen2.5:14b или внешний API.

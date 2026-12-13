@@ -27,8 +27,8 @@ frontend/node_modules/
 *.pt
 *.onnx
 *.joblib
-ml-pipeline/models/
-ml-pipeline/reid_registry.json
+src/ml_pipeline/models/
+src/ml_pipeline/reid_registry.json
 qdrant_storage/
 qdrant_storage_reid/
 catboost_info/

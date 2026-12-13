@@ -14,17 +14,15 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --group ml --no-dev
 
-COPY backend ./backend
-COPY cv-worker ./cv-worker
+COPY src ./src
 COPY frontend ./frontend
 COPY demo-videos ./demo-videos
-COPY startstada.db* ./
 
 RUN cd frontend && npm install --no-audit --no-fund && npm run build
 
 ENV STARTSTADA_DB=/data/startstada.db
 ENV STARTSTADA_UPLOADS=/data/uploads
-RUN mkdir -p /data/uploads
+RUN mkdir -p /data/uploads /app/src/ml_pipeline
 
 EXPOSE 8000
-CMD [".venv/bin/uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD [".venv/bin/uvicorn", "--app-dir", "src", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]

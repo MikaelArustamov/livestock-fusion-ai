@@ -14,6 +14,8 @@
 - Obsidian vault: `~/Documents/Obsidian-Projects/StartStada/`
 - Python: только `.venv` в корне проекта (никогда не системный Python)
 - Запуск: `./start-platform.sh` (backend :8000, frontend :5173)
+- Структура кода: `src/backend` (FastAPI), `src/ml_pipeline` (воркеры), `src/cv_worker` (train/eval),
+  `frontend/` (React), `infra/` (Docker). Бэкенд запускается как `uvicorn --app-dir src backend.app.main:app`.
 
 ## Ограничения
 
